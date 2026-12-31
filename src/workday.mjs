@@ -362,12 +362,15 @@ export async function applyWorkday(page, job, context) {
   const entered = await enter(page, job, context)
   if (!entered.ok) return { status: 'needs-signin', note: entered.note }
 
-  const answers = []
+  let answers = []
   for (let turn = 0; turn < 20; turn++) {
     await page.waitForTimeout(context.settleMs ?? 2000)
     if (await challenged(page)) return { status: 'blocked', answers, note: 'The site asked for a human check.' }
     const step = await stepName(page)
     context.say(`  ${step || 'Next page'}`)
+    // A page that is filled in again replaces its earlier answers.
+    answers = answers.filter((row) => !step || row.step !== step)
+    const before = answers.length
     const studies = {}
     const wrong = /experience/i.test(step) ? await experience(page, { ...context, studies }) : []
     if (/experience/i.test(step)) await clearFiles(page)
@@ -378,6 +381,7 @@ export async function applyWorkday(page, job, context) {
       context.resume.work.forEach((job, index) => answers.push({ question: `Work experience ${index + 1}`, value: [job.title, job.company, job.location, job.dates].filter(Boolean).join(', '), from: 'resume' }))
       ;(context.profile.education ?? []).forEach((school, index) => answers.push({ question: `Education ${index + 1}`, value: [school.degree, studies[school.school], school.school, school.from && school.to && `${school.from} - ${school.to}`, school.gpa && `GPA ${school.gpa}`].filter(Boolean).join(', '), from: 'profile' }))
     }
+    for (const row of answers.slice(before)) row.step = step
     let missing = [...wrong, ...result.missing]
     if (missing.length && (await context.human(`Please finish these in the browser window, but do not press Next or Submit:\n  - ${missing.join('\n  - ')}\nThen continue here.`))) {
       missing = (await page.evaluate(readPage)).filter((field) => field.required && !field.value).map((field) => field.question)
@@ -400,7 +404,9 @@ export async function applyWorkday(page, job, context) {
     let moved = false
     for (let wait = 0; wait < 24 && !moved; wait++) {
       await page.waitForTimeout(500)
-      moved = (await stepName(page)) !== step
+      // The name is empty for a moment while a page loads. That is not a new page yet.
+      const now = await stepName(page)
+      moved = now !== step && (now !== '' || wait > 12)
     }
     if (!moved) {
       const errors = [...new Set(await page.locator(`${id('errorMessage')}:visible, [role="alert"]:visible`).allInnerTexts())].join('; ').slice(0, 300)
