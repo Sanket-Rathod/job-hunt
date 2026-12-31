@@ -2,13 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { at, HOME, ROOT } from './store.mjs'
+import { at, HOME, readYaml, ROOT } from './store.mjs'
 
 const LABEL = 'com.job-hunt.daily'
-const FILE = join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`)
+const SLOW = 'com.job-hunt.workday'
+const fileOf = (label) => join(homedir(), 'Library', 'LaunchAgents', `${label}.plist`)
+const FILE = fileOf(LABEL)
 const xml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-export function plist(times, { node = process.execPath, args = ['daily'], label = LABEL, log = at('data', 'daily.log') } = {}) {
+export function plist(times, { node = process.execPath, args = ['daily'], label = LABEL, log = at('data', 'daily.log'), every = 0 } = {}) {
   const list = [node, join(ROOT, 'bin', 'job-hunt.mjs'), ...args].map((part) => `<string>${xml(part)}</string>`).join('')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -16,7 +18,7 @@ export function plist(times, { node = process.execPath, args = ['daily'], label 
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array>${list}</array>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(process.env.PATH ?? '')}</string><key>JOB_HUNT_HOME</key><string>${xml(HOME)}</string></dict>
-<key>StartCalendarInterval</key><array>${times.map(([hour, minute]) => `<dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>`).join('')}</array>
+${every ? `<key>StartInterval</key><integer>${every}</integer>` : `<key>StartCalendarInterval</key><array>${times.map(([hour, minute]) => `<dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>`).join('')}</array>`}
 <key>StandardOutPath</key><string>${xml(log)}</string><key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict></plist>
 `
@@ -44,28 +46,38 @@ export function schedule(list, say = console.log) {
     return say(`Add these lines with "crontab -e":\n${times.map(([hour, minute]) => `${minute} ${hour} * * * cd "${ROOT}" && "${process.execPath}" bin/job-hunt.mjs daily >> data/daily.log 2>&1`).join('\n')}`)
   }
   if (!off && !times.length) return say(currentTimes().length ? `Runs every day at ${currentTimes().join(', ')}.` : 'Automatic runs are off.')
-  const domain = `gui/${process.getuid()}`
+  remove(LABEL)
+  remove(SLOW)
+  if (off) return say('Automatic runs are off.')
+  install(LABEL, plist(times))
+  const minutes = Number(readYaml(at('private', 'profile.yml')).limits?.workday_minutes) || 0
+  if (minutes > 0) install(SLOW, plist([], { args: ['workday'], label: SLOW, log: at('data', 'workday.log'), every: Math.max(60, Math.round(minutes * 60)) }))
+  say(`Runs every day at ${currentTimes().join(', ')}. If the Mac is asleep, it runs after waking.${minutes > 0 ? ` Reads one Workday company every ${minutes} minutes.` : ''}`)
+}
+
+const domain = () => `gui/${process.getuid()}`
+
+function remove(label) {
   try {
-    launchctl('bootout', `${domain}/${LABEL}`)
+    launchctl('bootout', `${domain()}/${label}`)
   } catch {} // It was not running.
-  if (off) {
-    rmSync(FILE, { force: true })
-    return say('Automatic runs are off.')
-  }
-  mkdirSync(dirname(FILE), { recursive: true })
+  rmSync(fileOf(label), { force: true })
+}
+
+function install(label, text) {
+  mkdirSync(dirname(fileOf(label)), { recursive: true })
   mkdirSync(at('data'), { recursive: true })
-  writeFileSync(FILE, plist(times))
+  writeFileSync(fileOf(label), text)
   for (let attempt = 0; ; attempt++) {
     try {
-      launchctl('bootstrap', domain, FILE)
-      break
+      launchctl('bootstrap', domain(), fileOf(label))
+      return
     } catch (error) {
       // macOS can need a moment to finish removing the old one.
       if (attempt === 5) throw error
       execFileSync('sleep', ['0.5'])
     }
   }
-  say(`Runs every day at ${currentTimes().join(', ')}. If the Mac is asleep, it runs after waking.`)
 }
 
 /** A clickable icon, so nobody has to use the terminal. */
