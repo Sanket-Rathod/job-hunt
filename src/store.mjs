@@ -44,6 +44,9 @@ export class Jobs {
   save() {
     writeJson(this.path, this.all)
   }
+  reload() {
+    this.all = readJson(this.path, {})
+  }
 }
 
 function alive(pid) {
@@ -72,6 +75,49 @@ export function lock(path = at('data', 'run.lock')) {
     }
   }
   throw new Error('Could not start: another job-hunt is starting.')
+}
+
+const TURN = () => at('data', 'turn')
+
+/** For something a person clicked: ask the work that is running to step aside, and start as soon as it does. */
+export async function takeTurn(say = () => {}, { waitMs = 10 * 60000, path, turn = TURN() } = {}) {
+  let told = false
+  try {
+    for (const end = Date.now() + waitMs; ; ) {
+      try {
+        return lock(path)
+      } catch (error) {
+        if (!/already running|is starting/.test(error.message) || Date.now() > end) throw error
+      }
+      if (!told) say('Waiting a moment for the work in the background to step aside.')
+      told = true
+      writeFileSync(turn, String(process.pid))
+      await sleep(300)
+    }
+  } finally {
+    if (told) rmSync(turn, { force: true })
+  }
+}
+
+/** Called by long work between two steps, with everything saved. True means someone else worked, so read the files again. */
+export async function giveWay(before = () => {}, { path = at('data', 'run.lock'), turn = TURN() } = {}) {
+  const wanted = () => {
+    const pid = existsSync(turn) && Number(readFileSync(turn, 'utf8'))
+    return Boolean(pid) && pid !== process.pid && alive(pid)
+  }
+  if (!wanted()) return false
+  await before()
+  rmSync(path, { force: true })
+  for (;;) {
+    await sleep(500)
+    if (wanted()) continue
+    try {
+      lock(path)
+      return true
+    } catch (error) {
+      if (!/already running|is starting/.test(error.message)) throw error
+    }
+  }
 }
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms))

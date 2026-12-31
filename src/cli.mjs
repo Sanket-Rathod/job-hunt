@@ -12,7 +12,7 @@ import { onePagePdf } from './pdf.mjs'
 import { parseResume, tailor, writePdf } from './resume.mjs'
 import { readBoard, readUrl } from './sources.mjs'
 import { companyKey, openSponsors, sponsorBoards, sponsorProblem, sponsorRules, updateSponsors } from './sponsors.mjs'
-import { at, Jobs, lock, readJson, readYaml, ROOT, sleep, writeJson } from './store.mjs'
+import { at, giveWay, Jobs, lock, readJson, readYaml, ROOT, sleep, takeTurn, writeJson } from './store.mjs'
 
 const HELP = `job-hunt
 
@@ -143,6 +143,7 @@ export async function scan(log = console.log) {
     memo.boards[place(source)] = Date.now()
     jobs.save()
     writeJson(at('data', 'scans.json'), memo)
+    if (await giveWay()) jobs.reload()
     await sleep(200)
   }
   await prepare(jobs, profile, resumeText)
@@ -270,7 +271,7 @@ export const recordFolder = (job) => at('data', 'applications', `${safe(job.comp
 /** Chrome works without a window unless a person has something to do in it: sign in, fix a job that got stuck, or watch the real Submit. */
 export const quiet = ({ interactive, reviewing, accounts, show }) => !interactive || (reviewing && !accounts && !show)
 
-export async function run(args, { accounts = false, io: given, jobId, approved = false, show = false } = {}) {
+export async function run(args, { accounts = false, io: given, jobId, approved = false, show = false, first } = {}) {
   const { profile, resumeText } = load()
   const practice = flag(args, 'practice') || profile.submit === false
   // Fill in, then wait until the person has checked it and pressed Submit.
@@ -278,13 +279,15 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
   const interactive = Boolean(given) || (!flag(args, 'unattended') && Boolean(process.stdin.isTTY))
   const hidden = quiet({ interactive, reviewing, accounts, show })
   const limits = { per_day: 10, per_company: 2, seconds_between: 60, ...profile.limits }
-  const unlock = lock()
   const io = given ?? (interactive ? terminal() : { say: console.log })
   const say = io.say
+  // One job was clicked by a person, so it goes before work in the background.
+  const unlock = jobId ? await takeTurn(say) : lock()
   const sponsors = await openSponsors()
   let browser
   try {
     const jobs = new Jobs()
+    first?.(jobs)
     // A job left in this state was interrupted around Submit, so it may have been sent.
     for (const job of jobs.list('submitting')) jobs.set(job.id, { status: 'unconfirmed', note: 'Interrupted while submitting. Check your email.' })
     const memory = openMemory(resumeText)
@@ -307,6 +310,11 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
       if (io.stopped?.()) {
         say('\nStopped.')
         break
+      }
+      // Chrome can use the saved sign-ins only once at a time, so close it before stepping aside.
+      if (!jobId && (await giveWay(async () => { await browser?.close().catch(() => {}); browser = undefined }))) {
+        jobs.reload()
+        if (jobs.all[job.id]?.status !== job.status) continue
       }
       // 0 means no daily limit.
       if (!practice && limits.per_day && sentToday().length >= limits.per_day) {
