@@ -54,6 +54,22 @@ export function relevance(job) {
 }
 
 /**
+ * Scores lines one after another. A skill counts fully the first time and little after that,
+ * so the chosen lines cover as many of the job's needs as possible instead of repeating one.
+ */
+export function coverage(job) {
+  const wanted = techIn(`${job.title}\n${job.description ?? ''}`)
+  const long = (text) => [...new Set(text.toLowerCase().match(/[a-z]{5,}/g) ?? [])]
+  const words = new Set(long(`${job.title} ${job.description ?? ''}`))
+  const seen = new Map()
+  const found = (text) => [...wanted.filter((term) => hasTerm(text, term)).map((term) => [`skill:${term}`, 3]), ...long(text).filter((word) => words.has(word)).map((word) => [word, 0.4])]
+  return {
+    score: (text) => found(text).reduce((sum, [key, worth]) => sum + worth / 4 ** (seen.get(key) ?? 0), 0),
+    use: (text) => found(text).forEach(([key]) => seen.set(key, (seen.get(key) ?? 0) + 1)),
+  }
+}
+
+/**
  * Tailor by choosing and ordering, never by rewriting.
  * Every sentence in the result is copied from resume.md, so nothing can be invented.
  */

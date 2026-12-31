@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test'
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
-const { makeResume, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
+const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
@@ -78,18 +78,31 @@ const paragraph = (text, bullet) => `<w:p>${bullet ? '<w:pPr><w:numPr><w:numId w
 const word = (...rows) => writeZip([{ name: 'word/document.xml', data: Buffer.from(`<w:document><w:body>${rows.join('')}<w:sectPr/></w:body></w:document>`) }, { name: 'word/styles.xml', data: Buffer.from('<same/>') }])
 
 test('a Word resume keeps its design and gets the best points', () => {
-  const source = word(paragraph('Acme 2020'), paragraph('Wrote internal reports for the sales team', true), paragraph('Built Java services for payments', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), paragraph('Java', true))
+  const source = word(paragraph('Acme 2020'), paragraph('Built Java services for payments', true), paragraph('Wrote internal reports for the sales team', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), paragraph('Java', true))
   const points = parsePoints('## Acme\n- Ran **Kafka** & streams\n## Other\n- Kafka at a different company')
-  const made = tailorDocx(source, { work: [{ company: 'Acme', bullets: [] }] }, { title: 'Engineer', description: 'Kafka and Java' }, points)
+  const made = tailorDocx(source, { work: [{ company: 'Acme', bullets: [] }] }, { title: 'Engineer', description: 'Kafka streams' }, points)
   const files = readZip(made.data)
   const xml = files[0].data.toString()
   assert.equal(files[1].data.toString(), '<same/>')
-  assert.equal(made.resume.work[0].bullets.length, 2)
+  assert.deepEqual(made.resume.work[0].bullets, ['Built Java services for payments', 'Ran Kafka & streams'], 'your first point stays on top')
   assert.match(xml, /<w:b\/><w:sz w:val="20"\/><\/w:rPr><w:t xml:space="preserve">Kafka</)
   assert.match(xml, /Built Java services/)
   assert.match(xml, />Java<\/w:t>/)
   assert.doesNotMatch(xml, /sales team|different company/)
   assert.ok(xml.endsWith('<w:sectPr/></w:body></w:document>'))
+})
+
+test('points cover different needs of the job, and wanted skills come first', () => {
+  const skills = '<w:p><w:r><w:t>Languages:</w:t></w:r><w:r><w:t xml:space="preserve"> Java, C++, Python</w:t></w:r></w:p>'
+  const cloud = '<w:p><w:r><w:t>Cloud:</w:t></w:r><w:r><w:t xml:space="preserve"> Azure, AWS (EC2, Lambda)</w:t></w:r></w:p>'
+  const source = word(paragraph('Acme 2020'), paragraph('Led the core platform team and its many services', true), paragraph('Wrote reports for sales people, monthly', true), paragraph('Kept the office printers in good order', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), skills, cloud)
+  const points = parsePoints('## Acme\n- Built Python tools and Python tests\n- Built Python jobs, more Python\n- Ran Redis caches')
+  const resume = { work: [{ company: 'Acme', bullets: [] }], skills: [{ group: 'Languages', items: [] }, { group: 'Cloud', items: [] }] }
+  const made = tailorDocx(source, resume, { title: 'Engineer', description: 'Python, Redis, AWS, Lambda' }, points)
+  assert.deepEqual(made.resume.work[0].bullets.slice(1).sort(), ['Built Python tools and Python tests', 'Ran Redis caches'])
+  const xml = readZip(made.data)[0].data.toString()
+  assert.match(xml, /> Python, Java, C\+\+</)
+  assert.match(xml, /> AWS \(Lambda, EC2\), Azure</)
 })
 
 test('each job gets a resume folder, whatever its name contains', async () => {
@@ -145,4 +158,22 @@ test('the Workday password goes to the Keychain only', async () => {
   assert.doesNotMatch(readFileSync(join(home, 'data', 'login.json'), 'utf8') + (await ask('GET', '/api/state')).text, /Long-enough-1/)
   assert.equal((await post('/api/login', { password: null })).status, 200)
   assert.deepEqual([hasLogin(), openLogin(), kept], [false, null, {}])
+})
+
+test('a filled application waits in Review with its answers', async () => {
+  const file = join(home, 'data', 'jobs.json')
+  const kept = readFileSync(file, 'utf8')
+  const job = { id: 'r1', ats: 'ashby', company: 'Review Co', title: 'Engineer', url: 'https://example.com', status: 'review', fit: true, score: 90 }
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(kept), r1: job }))
+  mkdirSync(recordFolder(job), { recursive: true })
+  writeFileSync(join(recordFolder(job), 'application.json'), JSON.stringify({ answers: [{ question: 'Name', value: 'Alex Example', from: 'profile' }] }))
+  writeFileSync(join(recordFolder(job), 'last-page.png'), 'png')
+  const state = JSON.parse((await ask('GET', '/api/state')).text)
+  assert.deepEqual(state.review.map((row) => [row.company, row.answers[0].value, row.picture]), [['Review Co', 'Alex Example', true]])
+  assert.equal(state.waiting.some((row) => row.id === 'r1'), false)
+  assert.equal((await ask('GET', '/api/picture?id=r1')).status, 404, 'another website must not load the picture')
+  assert.equal((await post('/api/submit', { id: 'a' })).status, 400)
+  assert.equal((await post('/api/checks', { on: true })).status, 200)
+  assert.equal(JSON.parse((await ask('GET', '/api/state')).text).checks, true)
+  writeFileSync(file, kept)
 })

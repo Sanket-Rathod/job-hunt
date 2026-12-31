@@ -59,6 +59,8 @@ const COUNTRY_NAMES = LETTERS.flatMap((a) => LETTERS.map((b) => a + b))
 const COUNTRY = new RegExp(`(?<!\\p{L})(${[...COUNTRY_NAMES, 'Turkey', 'Czech Republic'].join('|')})(?!\\p{L})`, 'iu')
 const usPlace = (location) => !COUNTRY_CODE.test(location) && (IN_US.test(location) || STATE_NAMES.test(location))
 export const abroad = (location = '') => COUNTRY_CODE.test(location) || ((ABROAD.test(location) || COUNTRY.test(location)) && !usPlace(location))
+/** A US place with no other country next to it. "Remote" alone is not clear enough. */
+export const onlyInUS = (location = '') => usPlace(location) && location.split(/[;|/]/).every((part) => !abroad(part) && !/\b(ON|BC|QC|AB)\b/.test(part)) && !/\b(toronto|vancouver|montreal|canada)\b/i.test(location)
 const ANYWHERE = /^anywhere in the (us|usa|united states)$/i
 const placeWanted = (location, places) => places.some((place) => (ANYWHERE.test(place) ? usPlace(location) : hasTerm(location, place)))
 

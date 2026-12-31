@@ -12,6 +12,7 @@ If you need visa sponsorship, it can also check every company against the offici
 2. **Filters** by title, place, pay, age, experience, skills and sponsorship.
 3. **Tailors** your resume by choosing and ordering your own lines. It never writes new claims.
 4. **Applies.** It fills in the form, checks it, submits once, and waits for the confirmation.
+   With "Check before sending" on, it waits in the Review tab until you have read every answer and pressed Submit.
 5. **Asks you** when it is not sure of an answer, and remembers what you said.
 
 | Site | How it applies |

@@ -26,6 +26,37 @@ function workPermission(q, work = {}) {
   return /\bnot\b/.test(q) ? null : yes(work.authorized)
 }
 
+/** The street only: the city, state and ZIP code have their own boxes. */
+function street({ address, city, state, state_name: full, postal_code: zip }) {
+  let line = String(address ?? '').trim()
+  for (const part of [zip, state, full, city, state, full].filter(Boolean)) line = line.replace(new RegExp(`[,\\s]+${String(part).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.?$`, 'i'), '')
+  return line || address
+}
+
+/** The required "I have read the privacy notice" tick. Anything that agrees to more than that is left to the person. */
+export function privacyNotice(question, profile) {
+  if (profile.accept_privacy_notices !== true) return null
+  const q = norm(question)
+  if (/text messag|\bsms\b|whatsapp|marketing|newsletter|promotion|arbitrat|waive|background|credit|drug|certify|future (opportunit|job|role)|talent (pool|community)|sell|third[- ]part/.test(q)) return null
+  return /\b(acknowledge|agree|consent|accept|read|understand)/.test(q) && /privacy (notice|policy|statement)|processing of my (personal )?(information|data)/.test(q) ? { yes: true } : null
+}
+
+/**
+ * "Have you worked for us before?" is No for every company that is not on the resume.
+ * Used only when profile.yml says the resume lists every employer.
+ */
+export function workedHere(question, job, employers, profile) {
+  if (profile.resume_lists_every_employer !== true) return null
+  const q = norm(question)
+  if (!/\b(have|had) you (ever |previously |before )*(worked|been employed)( \w+)? (for|at|by|here)\b|are you (a )?(current|former|previous)( or (current|former|previous))? employee|(previously|formerly) (worked|employed) (for|at|by)/.test(q)) return null
+  const company = norm(job.company)
+  const same = (name) => name.includes(company) || company.includes(name) || q.includes(name) || q.includes(name.split(' ')[0])
+  if (!company || employers.map(norm).some(same)) return null
+  const first = company.split(' ')[0]
+  const about = q.includes(company) || (first.length > 2 && new RegExp(`\\b${first.replace(/[^a-z0-9]/g, '.')}\\b`).test(q)) || /\b(us|here|this company|our company)\b/.test(q)
+  return about ? { yes: false } : null
+}
+
 /** Answer from the profile, or return null when a person should decide. */
 export function known(question, profile) {
   const q = norm(question)
@@ -50,7 +81,7 @@ export function known(question, profile) {
     if (/^(state|state\/province|province|region)$/.test(q)) return text(profile.state_name || profile.state)
     if (/^city$/.test(q)) return text(profile.city)
     if (/postal|zip/.test(q)) return text(profile.postal_code)
-    if (/^(street )?address( line 1)?$/.test(q)) return text(profile.address)
+    if (/^(street )?address( line 1)?$/.test(q)) return text(street(profile))
     if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
   }
   if (/^what (is your (current )?country( of residence)?|country (are|do) you .*(based|located|live|reside).*)\??$/.test(q)) return text(profile.country)

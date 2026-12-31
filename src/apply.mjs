@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { chromium } from 'playwright-core'
 import { fillForm, readPage } from './form.mjs'
 import { applyWorkday } from './workday.mjs'
@@ -6,7 +7,7 @@ export const CONFIRMED = /application (has been |was )?(successfully )?(submitte
 const CHALLENGE = /unusual traffic|verify (that )?you are (a )?human|are you a robot|automated (access|traffic)|access denied|request blocked|complete the captcha|press and hold/i
 const CLOSED = /no longer (accepting|available|open|posted)|(job|position|posting) (was |is )?(not found|closed|has been filled)|page you are looking for (doesn't|does not) exist/i
 
-export const openBrowser = (dir, { channel = 'chrome', headless = false } = {}) => chromium.launchPersistentContext(dir, { channel, headless, viewport: headless ? { width: 1280, height: 1000 } : null })
+export const openBrowser = (dir, { channel = 'chrome', headless = false } = {}) => chromium.launchPersistentContext(dir, { chromiumSandbox: true, channel, headless, viewport: headless ? { width: 1280, height: 1000 } : null })
 
 export const bodyText = (page) => page.locator('body').innerText().catch(() => '')
 
@@ -73,6 +74,19 @@ export async function submitOnce(page, button, context) {
   return { status: 'unconfirmed', note: `Submit was clicked but no confirmation appeared. ${[...new Set(errors)].join(' ').replace(/\s+/g, ' ').slice(0, 300)}`.trim() }
 }
 
+/** Why a finished form must not be sent now, or null when it may be. */
+export function hold(context, answers) {
+  if (!context.submit) return 'Filled in but not sent (practice run).'
+  if (context.approved && context.approved !== fingerprint(answers, context.resume)) return 'Something changed since you checked it, so it was not sent. Please check it again.'
+  return null
+}
+
+/** The same answers and resume give the same text. */
+export function fingerprint(answers, resume) {
+  const rows = answers.map((row) => [row.question, row.from === 'tailored resume' ? '' : row.value]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+  return createHash('sha256').update(JSON.stringify([rows, resume])).digest('hex')
+}
+
 async function applyForm(page, job, context) {
   await page.goto(job.applyUrl, { waitUntil: 'domcontentloaded', timeout: 45000 })
   await page.locator('input[type="file"], input[type="email"], textarea, input[type="password"]').first().waitFor({ state: 'attached', timeout: context.formMs ?? 15000 }).catch(() => {})
@@ -99,7 +113,8 @@ async function applyForm(page, job, context) {
   }
   if (result.missing.length) return { status: 'needs-answer', ...result }
   if (await challenged(page)) return { status: 'blocked', ...result, note: 'The site asked for a human check.' }
-  if (!context.submit) return { status: 'filled', ...result, note: 'Filled in but not sent (practice run).' }
+  const held = hold(context, result.answers)
+  if (held) return { status: 'filled', ...result, note: held }
   return { ...result, ...(await submitOnce(page, button.last(), context)) }
 }
 
@@ -125,15 +140,18 @@ async function assist(page, job, context) {
 export const HANDS_ON = ['amazon', 'google', 'netflix', 'other']
 
 export async function applyTo(browser, job, context) {
-  const page = await browser.newPage()
+  // Chrome opens with an empty tab. Use it instead of leaving it there.
+  const page = browser.pages().find((tab) => tab.url() === 'about:blank') ?? (await browser.newPage())
   try {
     const result = await (job.ats === 'workday' ? applyWorkday : HANDS_ON.includes(job.ats) ? assist : applyForm)(page, job, context)
-    if (context.picturePath) await page.screenshot({ path: context.picturePath, fullPage: true, timeout: 10000 }).catch(() => {})
     return result
   } catch (error) {
     // Once Submit may have been clicked, an error must never lead to a second application.
-    return { status: context.wasSubmitting() ? 'unconfirmed' : 'failed', note: error.message.split('\n')[0] }
+    return { status: context.wasSubmitting() ? 'unconfirmed' : 'failed', note: error.message.split('\n')[0], detail: error.message.slice(0, 1500) }
   } finally {
-    await page.close().catch(() => {})
+    // Also after a problem, so the picture always shows where it stopped.
+    if (context.picturePath) await page.screenshot({ path: context.picturePath, fullPage: true, timeout: 10000 }).catch(() => {})
+    // Closing the only tab would close Chrome.
+    await (browser.pages().length > 1 ? page.close() : page.goto('about:blank')).catch(() => {})
   }
 }

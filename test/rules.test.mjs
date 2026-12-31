@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { known, Memory, pick, relocation } from '../src/answers.mjs'
+import { known, Memory, pick, privacyNotice, relocation, workedHere } from '../src/answers.mjs'
 import { draftWhy } from '../src/draft.mjs'
-import { abroad, judge, topSalary, yearsRequired } from '../src/match.mjs'
+import { abroad, judge, onlyInUS, topSalary, yearsRequired } from '../src/match.mjs'
+import { degreeOption } from '../src/workday.mjs'
 import { parseDates, parseResume, tailor } from '../src/resume.mjs'
 
 const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
@@ -141,4 +142,42 @@ test('relocation choices are answered only for someone who will move', () => {
   assert.equal(relocation(question.replace('NYC', 'London, UK'), options, mover, {}), null)
   assert.equal(relocation(question, ['Local', 'Open to relocating with assistance'], mover, {}), null)
   assert.equal(relocation('Which best describes your situation?', options, mover, {}), null)
+})
+
+test('having worked at a company is answered only when the resume is complete', () => {
+  const full = { resume_lists_every_employer: true }
+  const ask = (question, company = 'QRX Goods', who = full) => workedHere(question, { company }, ['Example Company', 'Sample Studio'], who)
+  for (const question of ['Have you worked for QRX before?*', 'Have you ever been employed by QRX Goods?', 'Have you previously worked here?', 'Are you a current or former employee of QRX Goods?']) assert.deepEqual(ask(question), { yes: false }, question)
+  assert.equal(ask('Have you worked for QRX before?', 'QRX Goods', {}), null)
+  assert.equal(ask('Have you ever worked at Example Company?', 'Example Company Inc'), null)
+  assert.equal(ask('Have you ever worked for a competitor of ours?'), null)
+  assert.equal(ask('Have you worked with GraphQL?'), null)
+})
+
+test('the street box gets the street only', () => {
+  const who = { ...profile, state: 'TX', postal_code: '78701' }
+  for (const address of ['1 Main St, Apt 2, Austin, Texas', '1 Main St, Apt 2, Austin, TX 78701', '1 Main St, Apt 2']) assert.equal(known('Address Line 1*', { ...who, address }).text, '1 Main St, Apt 2')
+})
+
+test('a degree is matched exactly, or left for the person', () => {
+  const list = ['Select One', 'BA', 'MA', 'BS', 'MBA', 'MS', 'PhD']
+  assert.equal(list[degreeOption(list, { degree: 'Master', as: ['Master of Science', 'MS'] })], 'MS')
+  assert.equal(degreeOption(list, { degree: 'Master' }), -1)
+  assert.equal(degreeOption(["Bachelor's Degree", "Master's Degree"], { degree: 'Master' }), 1)
+  assert.equal(degreeOption(['Master of Arts', 'Master of Science'], { degree: 'Master' }), -1)
+  assert.equal(degreeOption(['BS'], { degree: 'Master', as: ['MS'] }), -1)
+})
+
+test('a job counts as US only when no other country is listed', () => {
+  for (const place of ['Dayton, OH', 'New York, NY; United States; Remote', 'Dublin, CA']) assert.equal(onlyInUS(place), true, place)
+  for (const place of ['Remote', '', 'US OH Dayton Office; CA ON Toronto Office; United States of America', 'New York, NY; London, UK']) assert.equal(onlyInUS(place), false, place)
+  assert.deepEqual(known('Do you now, or will you in the future, require employer assistance (such as visa sponsorship) to obtain or maintain work authorization?*', profile), { yes: true })
+})
+
+test('only a plain privacy notice is accepted for the person', () => {
+  const yes = { accept_privacy_notices: true }
+  const notice = 'I acknowledge the Privacy Notices and consent to the processing of my information.*'
+  assert.deepEqual(privacyNotice(notice, yes), { yes: true })
+  assert.equal(privacyNotice(notice, {}), null)
+  for (const more of ['I agree to the privacy policy and to receive marketing emails', 'I agree to arbitration and the privacy policy', 'I consent to a background check', 'I agree to the privacy policy and to receive text messages', 'I certify that my answers are true']) assert.equal(privacyNotice(more, yes), null, more)
 })
