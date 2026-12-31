@@ -12,7 +12,7 @@ const { serve } = await import('../src/app.mjs')
 const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
-const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
+const { chooseSkills, parsePoints, parseSkills, tailorDocx } = await import('../src/docx.mjs')
 const { onePagePdf, pageCount } = await import('../src/pdf.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
 
@@ -112,6 +112,22 @@ test('each job gets a resume folder, whatever its name contains', async () => {
   assert.ok(path.startsWith(join(home, 'To Apply')) && existsSync(path))
   assert.match(path, /Alex_Example_Resume\.pdf$/)
   assert.equal(pageCount(readFileSync(path)), 1)
+})
+
+test('skill lines follow the job, with the same number of lines', () => {
+  const bank = parseSkills(parsePoints('## Skills\n- AI [LLM, GenAI, machine learning]: OpenAI API, MCP, Docker\n- Backend: Kafka, Redis\n## Acme\n- AI: not a skill line'))
+  assert.deepEqual(bank.map((group) => group.group), ['AI', 'Backend'])
+  const rows = [{ group: 'Languages', items: ['Java', 'Python'] }, { group: 'Backend', items: ['Node.js', 'GraphQL'] }, { group: 'Frontend', items: ['React', 'CSS'] }, { group: 'Tools', items: ['Docker', 'Git'] }]
+  const choose = (title, description) => chooseSkills(rows, bank, { title, description }, () => 0)
+  const ai = choose('LLM Engineer', 'Python and Kafka')
+  assert.equal(ai.length, rows.length)
+  assert.deepEqual(ai.map((row) => row.group), ['Languages', 'Backend', 'AI', 'Tools'])
+  assert.deepEqual(ai[1].items, ['Kafka', 'Node.js', 'GraphQL'])
+  assert.deepEqual(ai[3].items, ['Git'], 'a skill is listed once')
+  // One passing mention changes nothing.
+  assert.deepEqual(choose('Engineer', 'We use an LLM to write notes. React, Docker.').map((row) => row.group), rows.map((row) => row.group))
+  const long = chooseSkills([{ group: 'Backend', items: ['Node.js'] }], [{ group: 'Backend', also: [], items: Array.from({ length: 40 }, (_, index) => `Skill${index}`) }], { title: 'Engineer', description: Array.from({ length: 40 }, (_, index) => `Skill${index}`).join(' ') }, () => 0)
+  assert.ok(`Backend: ${long[0].items.join(', ')}`.length <= 118)
 })
 
 test('a resume always becomes one page, or is refused', async () => {

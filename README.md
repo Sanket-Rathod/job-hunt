@@ -38,7 +38,7 @@ Then fill in the three files in `private/`:
 - `resume.md`: your resume, in the layout shown.
 - `sources.yml`: the companies to check.
 
-Optional: save your Word resume as `private/resume.docx`. Each job then gets a one-page PDF with the same design and the most relevant points. List more of your real work in the page's Settings, and the best points are swapped in.
+Optional: save your Word resume as `private/resume.docx`. Each job then gets a one-page PDF with the same design and the most relevant points. Skill lines change with the job too, using only skills you list. List more of your real work in the page's Settings, and the best points are swapped in.
 
 ## Use
 

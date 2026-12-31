@@ -1,3 +1,4 @@
+import { hasTerm } from './match.mjs'
 import { coverage, relevance } from './resume.mjs'
 import { readZip, writeZip } from './zip.mjs'
 
@@ -31,24 +32,82 @@ function paragraph(model, text) {
   }).join('')}</w:p>`
 }
 
-/** "Languages: Java, Python" with the skills this job names first. Nothing is added or removed. */
-function skillsLine(row, resume, score) {
-  const group = resume.skills.find((one) => same(row.text).startsWith(same(one.group)) && row.text.includes(':'))
-  const texts = [...row.xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)]
-  // Only the simple shape is touched: a label, then one piece of text with the whole list.
-  const last = texts.at(-1)
-  if (!group || !last || !texts.slice(0, -1).map((match) => match[1]).join('').trim().endsWith(':')) return null
-  const items = decode(last[1]).trim().split(/,\s*(?![^()]*\))/)
-  if (items.length < 2) return null
-  // Items like "AWS (Lambda, S3)" also put the wanted services first.
-  const inside = (item) => item.replace(/\(([^()]+)\)/, (_, list) => `(${order(list.split(/,\s*/)).join(', ')})`)
-  const order = (list) => list.map((item, index) => ({ item, index, value: score(item) >= 3 ? 1 : 0 })).sort((a, b) => b.value - a.value || a.index - b.index).map((one) => one.item)
-  const start = last.index
-  return `${row.xml.slice(0, start)}<w:t xml:space="preserve"> ${encode(order(items).map(inside).join(', '))}</w:t>${row.xml.slice(start + last[0].length)}`
+const LINE = 118 // Letters that always fit on one line of the page.
+const wordsIn = (text) => text.split(/,\s*(?![^()]*\))/).map((item) => item.trim()).filter(Boolean)
+
+/** More skills you have, under a "Skills" heading: "- AI [LLM, GenAI]: OpenAI API, MCP". The words in brackets are how jobs may call the group. */
+export function parseSkills(points) {
+  return points.filter((point) => same(point.company) === 'skills').flatMap(({ text }) => {
+    const match = text.replace(/\*\*/g, '').match(/^([^:[]+?)\s*(?:\[([^\]]*)\])?\s*:\s*(.+)$/)
+    return match ? [{ group: match[1], also: wordsIn(match[2] ?? ''), items: wordsIn(match[3]) }] : []
+  })
 }
 
 /**
- * Tailor a Word resume. Only the choice and order of bullet points and the order of skills change.
+ * Choose the skill lines for a job. The number of lines stays the same and each stays one line long.
+ * A group the job asks for replaces the group it needs least, and only skills you listed are used.
+ */
+export function chooseSkills(rows, bank, job, score) {
+  const text = `${job.title}\n${job.description ?? ''}`
+  const wanted = (item) => score(item) >= 3 || hasTerm(text, item.replace(/\s*\(.*$/, ''))
+  const extra = (name) => bank.find((group) => same(group.group) === same(name))
+  const groups = rows.map((row, order) => ({ ...row, order, more: extra(row.group)?.items ?? [] }))
+  const count = (group) => [...group.items, ...(group.more ?? [])].filter(wanted).length + (hasTerm(text, group.group.replace(/s?\/.*$/, '')) ? 1 : 0)
+  // At most one group is swapped in: one named in the job's title, or one the description clearly asks for.
+  const swap = bank.filter((one) => !groups.some((row) => same(row.group) === same(one.group))).map((group) => {
+    const called = group.also.filter((word) => hasTerm(text, word))
+    const title = called.some((word) => hasTerm(job.title, word))
+    return { group, title, value: called.length + group.items.filter((item) => hasTerm(text, item)).length + (title ? 10 : 0) }
+  }).sort((a, b) => b.value - a.value)[0]
+  const least = groups.filter((row) => !/language/i.test(row.group)).sort((a, b) => count(a) - count(b) || /front/i.test(b.group) - /front/i.test(a.group) || b.order - a.order)[0]
+  if (swap && least && (swap.title || swap.value >= 3 + count(least))) groups[groups.indexOf(least)] = { ...swap.group, order: least.order, more: [], added: true }
+  const used = new Set()
+  // A skill is listed once. Added groups choose first, because the job asked for them.
+  for (const group of [...groups].sort((a, b) => Boolean(b.added) - Boolean(a.added))) {
+    const own = group.items.filter((item) => !used.has(same(item)))
+    const more = group.more.filter((item) => !used.has(same(item)) && !own.some((one) => same(one) === same(item)) && wanted(item))
+    const room = Math.max(LINE, group.added ? 0 : `${group.group}: ${group.items.join(', ')}`.length)
+    const first = [...own.filter(wanted), ...more]
+    const list = []
+    for (const item of [...first, ...own.filter((one) => !first.includes(one))]) {
+      // New skills are wider or narrower than old ones, so a changed line keeps to the safe length.
+      const limit = more.length ? LINE : room
+      if (`${group.group}: ${[...list, item].join(', ')}`.length <= limit) list.push(item)
+    }
+    group.chosen = list
+    list.forEach((item) => used.add(same(item)))
+  }
+  return groups.map((group) => ({ group: group.group, items: group.chosen }))
+}
+
+/** Items like "AWS (Lambda, S3)" also put the wanted services first. */
+const inside = (item, score) => item.replace(/\(([^()]+)\)/, (_, list) => {
+  const parts = list.split(/,\s*/)
+  return `(${[...parts.filter((part) => score(part) >= 3), ...parts.filter((part) => score(part) < 3)].join(', ')})`
+})
+
+// Only the simple shape is touched: a bold label, then one piece of text with the whole list.
+function skillsRow(row, resume) {
+  const group = resume.skills?.find((one) => same(row.text).startsWith(same(one.group)) && row.text.includes(':'))
+  const texts = [...row.xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)]
+  if (!group || texts.length < 2 || !texts.slice(0, -1).map((match) => match[1]).join('').trim().endsWith(':')) return null
+  const items = wordsIn(decode(texts.at(-1)[1]))
+  return items.length < 2 ? null : { group: group.group, items, texts }
+}
+
+function writeSkills(xml, texts, group, items) {
+  let out = ''
+  let copied = 0
+  texts.forEach((match, index) => {
+    const value = index === texts.length - 1 ? ` ${items.join(', ')}` : index ? '' : `${group}:`
+    out += `${xml.slice(copied, match.index)}<w:t xml:space="preserve">${encode(value)}</w:t>`
+    copied = match.index + match[0].length
+  })
+  return out + xml.slice(copied)
+}
+
+/**
+ * Tailor a Word resume. Only the choice and order of bullet points and skills change.
  * Each job keeps its number of bullets and about the same length, so the layout stays put.
  */
 export function tailorDocx(buffer, resume, job, points = [], fill = 1.03) {
@@ -61,15 +120,17 @@ export function tailorDocx(buffer, resume, job, points = [], fill = 1.03) {
   const score = relevance(job)
   const cover = coverage(job)
   const work = resume.work.map((entry) => ({ ...entry }))
+  const skillRows = new Map(paragraphs.filter((row) => !isBullet(row)).map((row) => [row, skillsRow(row, resume)]).filter(([, found]) => found))
+  const skills = chooseSkills([...skillRows.values()].map(({ group, items }) => ({ group, items })), parseSkills(points), job, score).map((row) => ({ ...row, items: row.items.map((item) => inside(item, score)) }))
   let out = ''
   let copied = 0
   let company = null
   for (let index = 0; index < paragraphs.length; index++) {
     const row = paragraphs[index]
     if (!isBullet(row)) {
-      const skills = resume.skills?.length ? skillsLine(row, resume, score) : null
-      if (skills) {
-        out += xml.slice(copied, row.start) + skills
+      if (skillRows.has(row)) {
+        const { group, items } = skills[[...skillRows.keys()].indexOf(row)]
+        out += xml.slice(copied, row.start) + writeSkills(row.xml, skillRows.get(row).texts, group, items)
         copied = row.end
       }
       company = work.find((entry) => same(row.text).startsWith(same(entry.company))) ?? (/<w:pStyle w:val="Heading1"/.test(row.xml) && /^[A-Z &]+$/.test(row.text) ? null : company)
@@ -109,5 +170,5 @@ export function tailorDocx(buffer, resume, job, points = [], fill = 1.03) {
     copied = group.at(-1).end
   }
   file.data = Buffer.from(out + xml.slice(copied))
-  return { data: writeZip(files), resume: { ...resume, work } }
+  return { data: writeZip(files), resume: { ...resume, work, ...(skills.length ? { skills } : {}) } }
 }
