@@ -239,3 +239,16 @@ test('a click goes before work in the background, which then carries on', async 
   await ended
   assert.match(said, /again/)
 })
+
+test('a form with room for one school gets the latest finished degree', () => {
+  const who = { education: [
+    { school: 'New University', degree: 'Master', field: 'Business', to: 2999 },
+    { school: 'State University, Example', names: ['Example University - SU'], degree: 'Master', field: 'Computer Science', to: 2020 },
+    { school: 'Old College', degree: 'Bachelor', field: 'Physics', to: 2015 },
+  ] }
+  assert.equal(pick(['Example College', 'Example University - SU'], known('School*', who)), 'Example University - SU')
+  assert.equal(pick(["Bachelor's Degree", "Master's Degree"], known('Degree*', who)), "Master's Degree")
+  assert.equal(pick(['Business', 'Computer Science', 'Physics'], known('Discipline*', who)), 'Computer Science')
+  assert.equal(known('School*', {}), null)
+  assert.equal(pick(['Indeed', 'Company Website'], known('How did you initially hear about this job? *', { heard_from: ['Company website'] })), 'Company Website')
+})

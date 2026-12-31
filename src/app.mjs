@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
-import { recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
+import { hunt, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
-import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
+import { at, Jobs, readJson, ROOT, writeJson } from './store.mjs'
 
 export const PORT = Number(process.env.JOB_HUNT_PORT ?? 4573)
 const NOTES = () => at('private', 'work-points.md')
@@ -47,8 +47,12 @@ class Worker {
     this.lines.push(...String(text).split('\n').filter((line) => line.trim()))
     this.lines = this.lines.slice(-200)
   }
+  running = []
+  line = Promise.resolve()
+  asking = Promise.resolve()
+  /** One question at a time, also when a click is worked on next to a search. */
   wait(prompt) {
-    return new Promise((done) => (this.prompt = { id: Math.random().toString(36).slice(2), ...prompt, done }))
+    return (this.asking = this.asking.then(() => new Promise((done) => (this.prompt = { id: Math.random().toString(36).slice(2), ...prompt, done }))))
   }
   answer(id, value) {
     if (this.prompt?.id !== id) return false
@@ -71,10 +75,19 @@ class Worker {
       menu: async (message, job) => (await this.wait({ kind: 'assist', title: `${job.company} - ${job.title}`, message })) ?? 's',
     }
   }
-  start(name, work) {
-    if (this.busy) throw new Error('Something is already running. Wait for it to finish, or press Stop.')
-    Object.assign(this, { busy: name, lines: [], stopping: false })
-    work().catch((error) => this.say(`Problem: ${error.message}`)).finally(() => Object.assign(this, { busy: null, prompt: null }))
+  /** With `next`, a click made during other work is not refused: clicks go one after another, each as soon as the work steps aside. */
+  start(name, work, { next = false } = {}) {
+    if (this.busy && !next) throw new Error('Something is already running. Wait for it to finish, or press Stop.')
+    if (!this.busy) Object.assign(this, { lines: [], stopping: false })
+    this.running.push(name)
+    this.busy = name
+    const going = next ? (this.line = this.line.then(work)) : work()
+    const ended = going.catch((error) => this.say(`Problem: ${error.message}`)).finally(() => {
+      this.running.splice(this.running.indexOf(name), 1)
+      this.busy = this.running.at(-1) ?? null
+      if (!this.busy) this.prompt = null
+    })
+    if (next) this.line = ended
   }
 }
 
@@ -123,22 +136,18 @@ const actions = (worker) => ({
     worker.start('Submitting', async () => {
       await run([], { io: worker.io(), jobId: id, approved: true })
       worker.say('Finished.')
-    })
+    }, { next: true })
   },
   redo: ({ id }) => {
     if (new Jobs().all[id]?.status !== 'review') throw new Error('That job is not ready to check.')
     worker.start('Filling in again', async () => {
       await run([], { io: worker.io(), jobId: id, first: (jobs) => jobs.set(id, { status: 'new', note: undefined }) })
       worker.say('Finished.')
-    })
+    }, { next: true })
   },
-  search: () => worker.start('Looking for new jobs', async () => {
-    const unlock = lock()
-    try {
-      await scan(worker.say)
-    } finally {
-      unlock()
-    }
+  search: () => worker.start('Finding jobs and filling them in', async () => {
+    await hunt(worker.io())
+    worker.say('Finished. Jobs that are ready wait under Review.')
   }),
   apply: ({ id }) => {
     const job = new Jobs().all[id] ?? {}

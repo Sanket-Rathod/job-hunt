@@ -80,7 +80,7 @@ export function lock(path = at('data', 'run.lock')) {
 const TURN = () => at('data', 'turn')
 
 /** For something a person clicked: ask the work that is running to step aside, and start as soon as it does. */
-export async function takeTurn(say = () => {}, { waitMs = 10 * 60000, path, turn = TURN() } = {}) {
+export async function takeTurn(say = () => {}, { ahead = true, waitMs = 10 * 60000, path, turn = TURN() } = {}) {
   let told = false
   try {
     for (const end = Date.now() + waitMs; ; ) {
@@ -89,9 +89,10 @@ export async function takeTurn(say = () => {}, { waitMs = 10 * 60000, path, turn
       } catch (error) {
         if (!/already running|is starting/.test(error.message) || Date.now() > end) throw error
       }
-      if (!told) say('Waiting a moment for the work in the background to step aside.')
-      told = true
-      writeFileSync(turn, String(process.pid))
+      // Work nobody clicked waits too, but does not ask others to step aside.
+      if (!told && ahead) say('Waiting for the form being filled in now. This goes next.')
+      told = ahead
+      if (ahead) writeFileSync(turn, String(process.pid))
       await sleep(300)
     }
   } finally {
@@ -103,7 +104,7 @@ export async function takeTurn(say = () => {}, { waitMs = 10 * 60000, path, turn
 export async function giveWay(before = () => {}, { path = at('data', 'run.lock'), turn = TURN() } = {}) {
   const wanted = () => {
     const pid = existsSync(turn) && Number(readFileSync(turn, 'utf8'))
-    return Boolean(pid) && pid !== process.pid && alive(pid)
+    return Boolean(pid) && alive(pid)
   }
   if (!wanted()) return false
   await before()

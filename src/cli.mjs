@@ -100,7 +100,7 @@ function consider(jobs, job, profile, resumeText, sponsors) {
   return verdict
 }
 
-export async function scan(log = console.log) {
+export async function scan(log = console.log, stopped = () => false) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
   const rules = sponsorRules(profile)
@@ -143,6 +143,7 @@ export async function scan(log = console.log) {
     memo.boards[place(source)] = Date.now()
     jobs.save()
     writeJson(at('data', 'scans.json'), memo)
+    if (stopped()) return log('\nStopped.')
     if (await giveWay()) jobs.reload()
     await sleep(200)
   }
@@ -276,13 +277,13 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
   const practice = flag(args, 'practice') || profile.submit === false
   // Fill in, then wait until the person has checked it and pressed Submit.
   const reviewing = !practice && !approved && profile.review_before_submit === true
-  const interactive = Boolean(given) || (!flag(args, 'unattended') && Boolean(process.stdin.isTTY))
+  const interactive = !flag(args, 'unattended') && (Boolean(given) || Boolean(process.stdin.isTTY))
   const hidden = quiet({ interactive, reviewing, accounts, show })
   const limits = { per_day: 10, per_company: 2, seconds_between: 60, ...profile.limits }
   const io = given ?? (interactive ? terminal() : { say: console.log })
   const say = io.say
   // One job was clicked by a person, so it goes before work in the background.
-  const unlock = jobId ? await takeTurn(say) : lock()
+  const unlock = jobId ? await takeTurn(say) : flag(args, 'unattended') ? await takeTurn(say, { ahead: false }) : lock()
   const sponsors = await openSponsors()
   let browser
   try {
@@ -436,16 +437,22 @@ export function retryable(jobs) {
   for (const job of jobs.list('needs-code')) jobs.set(job.id, { status: 'new', submittedAt: null })
 }
 
-export async function daily() {
-  console.log(`\n=== ${new Date().toLocaleString()}`)
-  const before = new Set(new Jobs().list('applied').map((job) => job.id))
-  const unlock = lock()
+/** Look for new jobs, then fill in every match. Questions are kept for later, so nothing stops in the middle. */
+export async function hunt(io) {
+  const unlock = await takeTurn(io?.say, { ahead: false })
   try {
-    await scan()
+    await scan(io?.say, io?.stopped)
   } finally {
     unlock()
   }
-  await run(['--unattended'])
+  if (io?.stopped()) return
+  await run(['--unattended'], { io })
+}
+
+export async function daily() {
+  console.log(`\n=== ${new Date().toLocaleString()}`)
+  const before = new Set(new Jobs().list('applied').map((job) => job.id))
+  await hunt()
   const jobs = new Jobs()
   const sent = jobs.list('applied').filter((job) => !before.has(job.id)).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length

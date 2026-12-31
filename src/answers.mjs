@@ -75,6 +75,12 @@ function family(q, profile) {
   return null
 }
 
+/** For a form with room for one school: the latest degree that is finished. */
+export function latestSchool(profile, year = new Date().getFullYear()) {
+  const finished = (profile.education ?? []).filter((school) => !school.to || school.to <= year)
+  return finished.sort((a, b) => (b.to ?? 0) - (a.to ?? 0))[0] ?? null
+}
+
 /** Answer from the profile, or return null when a person should decide. */
 export function known(question, profile) {
   const q = norm(question)
@@ -101,6 +107,11 @@ export function known(question, profile) {
     if (/^(country|country phone code|country\/territory phone code)$/.test(q)) return text(profile.country)
     if (/^(state|state\/province|province|region)$/.test(q)) return text(profile.state_name || profile.state)
     if (/^city$/.test(q)) return text(profile.city)
+    const school = latestSchool(profile)
+    const either = (...names) => (names.flat().filter(Boolean).length ? { text: names.flat().filter(Boolean)[0], any: names.flat().filter(Boolean) } : null)
+    if (school && /^(school|university|college)( name)?$|^school or university$/.test(q)) return either(school.names, school.school)
+    if (school && /^degree$/.test(q)) return either(school.degree && `${school.degree}'s Degree`, school.degree, school.as)
+    if (school && /^(discipline|major|field of study)$/.test(q)) return either(school.field, school.field_as)
     if (/postal|zip/.test(q)) return text(profile.postal_code)
     if (/^(street )?address( line 1)?$/.test(q)) return text(street(profile))
     if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
@@ -112,7 +123,7 @@ export function known(question, profile) {
   if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return !/total|\bote\b/.test(q) || !profile.salary_expectation ? text(profile.salary_expectation) : text(`Base salary of $${Number(profile.salary_expectation).toLocaleString('en-US')}; open to discussing total compensation`)
   if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
   if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)
-  if (/how did you (first )?(hear|find|learn)/.test(q)) {
+  if (/how did you (first |initially |originally )?(hear|find|learn)/.test(q)) {
     const places = [profile.heard_from ?? []].flat().filter(Boolean)
     return places.length ? { text: String(places[0]), any: places.map(String) } : null
   }

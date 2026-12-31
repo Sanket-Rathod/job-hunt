@@ -49,7 +49,7 @@ npm start         # any computer: opens the same page
 
 The page runs only on your computer. From there you can find jobs, apply, answer questions, type emailed codes, sign in, and set the times it runs each day.
 
-**"Apply to all" and the automatic runs send real applications.** Set `submit: false` in `profile.yml` to turn sending off, or try `npm start run -- --practice` first.
+**"Find jobs and fill them in", "Apply to all" and the automatic runs send real applications, unless `review_before_submit: true` keeps them under Review until you press Submit.** Set `submit: false` in `profile.yml` to turn sending off, or try `npm start run -- --practice` first.
 
 - `To Apply/` has a folder for each waiting job, with its finished resume and the job details.
 - `Applied/` has the folders of jobs that were sent.
