@@ -164,3 +164,27 @@ test('companies on the same Workday servers are recognised', () => {
   assert.equal(workdayServers('https://acme.wd5.myworkdayjobs.com/Jobs'), 'wd5.myworkdayjobs.com')
   assert.equal(workdayServers('https://boards-api.greenhouse.io/v1'), null)
 })
+
+test('Eightfold career sites are read page by page until the jobs get old', async () => {
+  const real = globalThis.fetch
+  const now = Date.now() / 1000
+  const asked = []
+  pace.smallMs = 1
+  const row = (id, hours, name = 'Software Engineer') => ({ id, name, postedTs: now - hours * 3600, standardizedLocations: ['Redmond, WA, US'] })
+  globalThis.fetch = async (url) => {
+    asked.push(url)
+    if (url.includes('position_details')) return Response.json({ data: { jobDescription: '<p>Node.js</p>' } })
+    if (url.includes('start=0')) return Response.json({ data: { positions: [...Array.from({ length: 8 }, (_, id) => row(id, 1, 'Nurse')), row(8, 2), row(9, 30)] } })
+    throw new Error('should have stopped')
+  }
+  try {
+    const source = { type: 'eightfold', host: 'jobs.example.com', board: 'example.com', company: 'Example' }
+    const jobs = await readBoard(source, { maxAge: 1, wanted: (title) => /Engineer/.test(title) })
+    assert.deepEqual(jobs.map((job) => [job.id, job.location, job.description.trim(), job.url]), [['eightfold:example.com:8', 'Redmond, WA, US', 'Node.js', 'https://jobs.example.com/careers/job/8']])
+    assert.equal(asked.length, 2)
+    globalThis.fetch = async () => new Response('Please try again later', { headers: { 'content-type': 'text/plain' } })
+    await assert.rejects(readBoard(source, { maxAge: 1 }), /fewer visits/)
+  } finally {
+    globalThis.fetch = real
+  }
+})
