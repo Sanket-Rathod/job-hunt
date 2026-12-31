@@ -24,6 +24,8 @@ work:
   needs_sponsorship: false      # will you need visa sponsorship now or later?
   note: ""                      # optional, added when the answer is a text box
 
+accept_privacy_notices: false # true = tick a required "I have read the privacy notice" box
+resume_lists_every_employer: false # true = answer No to "Have you worked here before?" at any company not on your resume
 willing_to_relocate: false
 text_messages: false            # agree to receive text messages?
 salary_expectation: ""          # empty = use the posted range, or H-1B pay data if you built it
@@ -41,9 +43,12 @@ eeo:
   transgender: decline
 
 # Used for Workday. "degree" must match one option in their list, such as "Master".
+# as: how a form may list your degree, best first, for example [MS, Master of Science]
 education: []
 #  - school: Example University
 #    degree: Bachelor
+#    field: Computer Science
+#    field_as: [Computer and Information Science]   # other names for the same subject
 #    gpa: ""
 
 search:
@@ -68,6 +73,7 @@ sponsors:
 # draft = Claude Code writes them from your resume (needs the claude command)
 why_questions: ask
 
+review_before_submit: true # fill in everything, then wait for you to check it and press Submit
 submit: true                    # false = fill in forms but never send them
 limits:
   per_day: 10                   # 0 = no limit

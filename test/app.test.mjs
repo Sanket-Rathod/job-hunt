@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test'
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
-const { makeResume, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
+const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
@@ -158,4 +158,22 @@ test('the Workday password goes to the Keychain only', async () => {
   assert.doesNotMatch(readFileSync(join(home, 'data', 'login.json'), 'utf8') + (await ask('GET', '/api/state')).text, /Long-enough-1/)
   assert.equal((await post('/api/login', { password: null })).status, 200)
   assert.deepEqual([hasLogin(), openLogin(), kept], [false, null, {}])
+})
+
+test('a filled application waits in Review with its answers', async () => {
+  const file = join(home, 'data', 'jobs.json')
+  const kept = readFileSync(file, 'utf8')
+  const job = { id: 'r1', ats: 'ashby', company: 'Review Co', title: 'Engineer', url: 'https://example.com', status: 'review', fit: true, score: 90 }
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(kept), r1: job }))
+  mkdirSync(recordFolder(job), { recursive: true })
+  writeFileSync(join(recordFolder(job), 'application.json'), JSON.stringify({ answers: [{ question: 'Name', value: 'Alex Example', from: 'profile' }] }))
+  writeFileSync(join(recordFolder(job), 'last-page.png'), 'png')
+  const state = JSON.parse((await ask('GET', '/api/state')).text)
+  assert.deepEqual(state.review.map((row) => [row.company, row.answers[0].value, row.picture]), [['Review Co', 'Alex Example', true]])
+  assert.equal(state.waiting.some((row) => row.id === 'r1'), false)
+  assert.equal((await ask('GET', '/api/picture?id=r1')).status, 404, 'another website must not load the picture')
+  assert.equal((await post('/api/submit', { id: 'a' })).status, 400)
+  assert.equal((await post('/api/checks', { on: true })).status, 200)
+  assert.equal(JSON.parse((await ask('GET', '/api/state')).text).checks, true)
+  writeFileSync(file, kept)
 })

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
-import { resumeFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
+import { recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
 
@@ -114,7 +114,25 @@ function answerQuestion({ key, value, everywhere }) {
   for (const job of jobs.list('needs-answer')) if (!left.some((row) => row.jobId === job.id)) jobs.set(job.id, { status: 'new', missing: [] })
 }
 
+/** What was filled in, for the person to check before it is sent. */
+const answersOf = (job) => readJson(join(recordFolder(job), 'application.json'), {}).answers?.map((row) => ({ question: row.question, value: [row.value].flat().join(', '), from: row.from })) ?? []
+
 const actions = (worker) => ({
+  submit: ({ id }) => {
+    if (new Jobs().all[id]?.status !== 'review') throw new Error('That job is not ready to submit.')
+    worker.start('Submitting', async () => {
+      await run([], { io: worker.io(), jobId: id, approved: true })
+      worker.say('Finished.')
+    })
+  },
+  redo: ({ id }) => {
+    if (new Jobs().all[id]?.status !== 'review') throw new Error('That job is not ready to check.')
+    worker.start('Filling in again', async () => {
+      new Jobs().set(id, { status: 'new', note: undefined })
+      await run([], { io: worker.io(), jobId: id })
+      worker.say('Finished.')
+    })
+  },
   search: () => worker.start('Looking for new jobs', async () => {
     const unlock = lock()
     try {
@@ -141,6 +159,11 @@ const actions = (worker) => ({
     writeJson(at('data', 'questions.json'), readJson(at('data', 'questions.json'), []).filter((row) => row.jobId !== id))
   },
   details: saveDetails,
+  checks: ({ on }) => {
+    const doc = parseDocument(readFileSync(PROFILE(), 'utf8'))
+    doc.set('review_before_submit', on === true)
+    writeFileSync(PROFILE(), doc.toString({ lineWidth: 0 }), { mode: 0o600 })
+  },
   login: ({ password }) => (password === null ? forgetLogin() : saveLogin(load().profile.email, password)),
   points: ({ text }) => writeFileSync(NOTES(), String(text).slice(0, 200000), { mode: 0o600 }),
   schedule: ({ times }) => schedule(String(times).trim() ? [times] : ['off'], () => {}),
@@ -170,9 +193,16 @@ export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
           const { done, ...prompt } = worker.prompt ?? {}
           return send(200, {
             busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(), login: hasLogin(),
-            waiting: queue(jobs).map(view), help: jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked', 'unconfirmed', 'failed').map(view),
+            waiting: queue(jobs).map(view), review: jobs.list('review').map((job) => ({ ...view(job), answers: answersOf(job), filledAt: job.filledAt, picture: existsSync(join(recordFolder(job), 'last-page.png')) })), checks: parseDocument(readFileSync(PROFILE(), 'utf8')).get('review_before_submit') === true, help: jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked', 'unconfirmed', 'failed').map(view),
             applied: jobs.list('applied').map(view).sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt))),
           })
+        }
+        if (request.url.startsWith('/api/picture?')) {
+          // The picture shows personal details, so only this page may load it.
+          const job = new Jobs().all[new URL(request.url, 'http://x').searchParams.get('id')]
+          const path = job && join(recordFolder(job), 'last-page.png')
+          if (!['same-origin', 'none'].includes(request.headers['sec-fetch-site']) || !path || !existsSync(path)) return send(404, { error: 'Not found.' })
+          return response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }).end(readFileSync(path))
         }
         if (request.url === '/api/details') return send(200, readDetails())
         if (request.url === '/api/points') return send(200, { text: existsSync(NOTES()) ? readFileSync(NOTES(), 'utf8') : '' })

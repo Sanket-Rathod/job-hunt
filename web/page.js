@@ -7,7 +7,7 @@ const make = (tag, props = {}, ...children) => {
 }
 const money = (amount) => `$${Math.round(amount).toLocaleString('en-US')}`
 let state = null
-let tab = location.hash === '#settings' ? 'settings' : 'waiting'
+let tab = ['settings', 'review'].find((name) => location.hash === `#${name}`) ?? 'waiting'
 let shown = ''
 let shownNow = ''
 
@@ -94,6 +94,16 @@ function loginCard() {
 
 const tabs = {
   waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find new jobs".')]) },
+  review: {
+    name: () => `Review (${state.review.length})`,
+    draw: () => (state.review.length ? state.review.map((job) => {
+      const card = jobCard(job, [button('Submit', () => call('submit', { id: job.id }), true), folder(job), button('Fill in again', () => call('redo', { id: job.id })), button('Skip', () => call('skip', { id: job.id }))])
+      const list = make('dl', { className: 'answers' }, job.answers.map((row) => [make('dt', { textContent: row.question }), make('dd', { textContent: row.from === 'tailored resume' ? 'Attached. Press Resume folder to read it.' : row.value })]).flat())
+      const picture = job.picture && make('a', { href: `/api/picture?id=${encodeURIComponent(job.id)}&at=${encodeURIComponent(job.filledAt)}`, target: '_blank', textContent: 'See a picture of the filled form' })
+      card.append(make('details', { open: true }, make('summary', { textContent: `What will be sent (${job.answers.length} answers)` }), list), make('p', {}, picture))
+      return card
+    }) : [nothing('Nothing to check. Filled applications wait here until you press Submit.')]),
+  },
   questions: {
     name: () => `Questions (${state.questions.length})`,
     draw: () => (state.questions.length ? state.questions.map((row) => {
@@ -119,6 +129,7 @@ const tabs = {
       return [
         detailsCard(),
         loginCard(),
+        make('article', { className: 'card' }, make('h2', { textContent: 'Check before sending' }), make('p', { className: 'soft', textContent: state.checks ? 'On. Every application waits in Review until you press Submit.' : 'Off. Applications are sent by themselves.' }), make('div', { className: 'row' }, button(state.checks ? 'Turn off' : 'Turn on', async () => { if (await call('checks', { on: !state.checks })) location.reload() }))),
         make('article', { className: 'card' }, make('h2', { textContent: 'More of my work' }), make('p', { className: 'soft', textContent: 'List everything you did at each company. The best points for each job are swapped into your resume, and its design stays the same. Use your real work only. Put **stars** around words to make them bold.' }), make('label', { htmlFor: 'points', textContent: 'Points' }), points, make('div', { className: 'row' }, button('Save', async () => { if (await call('points', { text: points.value })) saved.textContent = 'Saved. New resumes will use these.' }, true), saved)),
         make('article', { className: 'card' }, make('h2', { textContent: 'Automatic runs' }), make('p', { className: 'soft', textContent: 'Finds jobs and applies every day at these times. Leave empty to turn it off.' }), make('label', { htmlFor: 'times', textContent: 'Times (24-hour)' }), times, make('div', { className: 'row' }, button('Save', () => call('schedule', { times: times.value }), true))),
       ]
@@ -154,7 +165,7 @@ function draw() {
   }
   $('tabs').replaceChildren(...Object.entries(tabs).map(([key, item]) => make('button', { role: 'tab', textContent: item.name(), ariaSelected: String(key === tab), onclick: () => { tab = key; draw() } })))
   // Redraw only when something changed, so typing is never interrupted.
-  const content = JSON.stringify([tab, tab === 'settings' ? state.times : tab === 'questions' ? state.questions : state[tab]])
+  const content = JSON.stringify([tab, tab === 'settings' ? [state.times, state.checks] : tab === 'questions' ? state.questions : state[tab]])
   if (content !== shown) {
     shown = content
     $('view').replaceChildren(...tabs[tab].draw())

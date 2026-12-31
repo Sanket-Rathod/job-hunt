@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { applyTo, HANDS_ON, openBrowser } from './apply.mjs'
+import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
 import { Memory } from './answers.mjs'
 import { draftWhy } from './draft.mjs'
 import { hasLogin, openLogin } from './login.mjs'
@@ -222,7 +222,7 @@ export async function makeResume(job, profile, resumeText) {
 
 /** Keep one folder per waiting job in "To Apply", and tidy away the rest. */
 async function prepare(jobs, profile, resumeText) {
-  const waiting = [...queue(jobs), ...jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked')]
+  const waiting = [...queue(jobs), ...jobs.list('review', 'needs-answer', 'needs-code', 'needs-signin', 'blocked')]
   for (const job of waiting) if (!existsSync(jobFolder(job))) await makeResume(job, profile, resumeText)
   const keep = new Set(waiting.map(folderName))
   const parent = at('To Apply')
@@ -255,9 +255,14 @@ function terminal() {
   }
 }
 
-export async function run(args, { accounts = false, io: given, jobId } = {}) {
+/** Where the answers and the picture of the filled form are kept. */
+export const recordFolder = (job) => at('data', 'applications', `${safe(job.company)}-${safe(job.title)}-${safe(job.id).slice(-12)}`)
+
+export async function run(args, { accounts = false, io: given, jobId, approved = false } = {}) {
   const { profile, resumeText } = load()
   const practice = flag(args, 'practice') || profile.submit === false
+  // Fill in, then wait until the person has checked it and pressed Submit.
+  const reviewing = !practice && !approved && profile.review_before_submit === true
   const interactive = Boolean(given) || (!flag(args, 'unattended') && Boolean(process.stdin.isTTY))
   const limits = { per_day: 10, per_company: 2, seconds_between: 60, ...profile.limits }
   const unlock = lock()
@@ -275,7 +280,7 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
     const pending = readJson(at('data', 'questions.json'), [])
     const waiting = queue(jobs)
     const only = option(args, 'only')
-    let work = jobId ? waiting.filter((job) => job.id === jobId) : only ? [waiting[Number(only) - 1]].filter(Boolean) : waiting.filter((job) => needsAccount(job) === accounts)
+    let work = approved ? jobs.list('review').filter((job) => job.id === jobId) : jobId ? waiting.filter((job) => job.id === jobId) : only ? [waiting[Number(only) - 1]].filter(Boolean) : waiting.filter((job) => needsAccount(job) === accounts)
     if (accounts && !interactive) throw new Error('Signing in needs you at the terminal.')
     // Jobs at the same company stay together, so you sign in once.
     if (accounts) work = [...new Set(work.map((job) => job.company))].flatMap((company) => work.filter((job) => job.company === company))
@@ -295,19 +300,19 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
         say(`\nReached today's limit of ${limits.per_day} applications.`)
         break
       }
-      if (!practice && jobs.list(...DONE).filter((other) => sameCompany(other, job)).length >= limits.per_company) {
+      if (!practice && jobs.list(...DONE, ...(approved ? [] : ['review'])).filter((other) => sameCompany(other, job)).length >= limits.per_company) {
         jobs.set(job.id, { status: 'skipped', note: `Already applied to ${limits.per_company} jobs at this company.` })
         continue
       }
       const last = Math.max(0, ...jobs.list(...DONE).map((other) => new Date(other.submittedAt ?? 0).getTime()))
       const pause = last + limits.seconds_between * 1000 - Date.now()
-      if (!practice && pause > 0) {
+      if (!practice && !reviewing && pause > 0) {
         say(`\nWaiting ${Math.ceil(pause / 1000)} seconds before the next application.`)
         await sleep(pause)
       }
       tried++
-      say(`\n${practice ? 'Practising' : 'Applying'}: ${job.company} - ${job.title}`)
-      const folder = at('data', 'applications', `${safe(job.company)}-${safe(job.title)}-${safe(job.id).slice(-12)}`)
+      say(`\n${practice ? 'Practising' : reviewing ? 'Filling in' : 'Applying'}: ${job.company} - ${job.title}`)
+      const folder = recordFolder(job)
       const { path: resumePath, resume: tailored } = await makeResume(job, profile, resumeText)
       const pay = !profile.salary_expectation && sponsors?.salary(job, payRange(job.salary) ?? payRange(job.description), profile, sponsors.find(job.company))
       if (pay) say(`  Salary answer if asked: ${money(pay.amount)} (${pay.basis})`)
@@ -317,7 +322,8 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
         job, profile: pay ? { ...profile, salary_expectation: String(pay.amount) } : profile, memory, resume: tailored, resumePath, interactive,
         // The password is read only for a Workday job. "chosen" means you clicked this one job and are there to help.
         login: job.ats === 'workday' ? openLogin() : null, chosen: Boolean(jobId) && interactive,
-        submit: !practice,
+        submit: !practice && !reviewing,
+        approved: approved ? job.approval : null,
         say,
         picturePath: join(folder, 'last-page.png'),
         draft: profile.why_questions === 'draft' ? (question) => draftWhy({ question, job, resumeText }) : null,
@@ -345,7 +351,11 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
       mkdirSync(folder, { recursive: true })
       writeJson(join(folder, 'application.json'), { job: { ...job, description: undefined }, at: new Date().toISOString(), ...result })
       writeJson(at('data', 'questions.json'), pending)
-      const { answers, missing, count, ...outcome } = result
+      const { answers, missing, count, detail, ...outcome } = result
+      if (outcome.status === 'filled' && !practice) {
+        const again = approved ? outcome.note : undefined
+        Object.assign(outcome, { status: 'review', note: again, approval: fingerprint(answers, tailored), filledAt: new Date().toISOString() })
+      }
       jobs.set(job.id, ['filled', 'waiting'].includes(outcome.status) ? { status: 'new', note: outcome.note } : { ...outcome, missing })
       if (outcome.status === 'applied') moveToApplied(job)
       if (outcome.status === 'closed') await prepare(jobs, profile, resumeText)
@@ -418,7 +428,8 @@ export async function daily() {
   const jobs = new Jobs()
   const sent = jobs.list('applied').filter((job) => !before.has(job.id)).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length
-  notify(`Applied to ${sent} job${sent === 1 ? '' : 's'}.${help ? ` ${help} item${help === 1 ? '' : 's'} need you.` : ''}`)
+  const review = jobs.list('review').length
+  notify(`Applied to ${sent} job${sent === 1 ? '' : 's'}.${review ? ` ${review} to check in Job Hunt.` : ''}${help ? ` ${help} item${help === 1 ? '' : 's'} need you.` : ''}`)
 }
 
 export async function main([command, ...args]) {

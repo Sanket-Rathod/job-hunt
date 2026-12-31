@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 import { Memory } from '../src/answers.mjs'
+import { fingerprint } from '../src/apply.mjs'
+import { differs } from '../src/form.mjs'
 import { isWorkday } from '../src/login.mjs'
 import { applyTo, openBrowser } from '../src/apply.mjs'
 import { pages } from './pages.mjs'
@@ -37,7 +39,8 @@ after(async () => {
 const profile = {
   name: 'Alex Example', email: 'a@b.co', phone: '5550100', country: 'United States', city: 'Austin', state_name: 'Texas', linkedin: 'linkedin.com/in/alex',
   work: { country: 'United States', authorized: true, needs_sponsorship: true }, eeo: { gender: 'decline' },
-  education: [{ school: 'Example University', degree: 'Master', gpa: '3.8' }],
+  current_company: 'Example Company', current_title: 'Engineer', heard_from: ['Careers page'],
+  education: [{ school: 'Example University', degree: 'Master', field: 'Computer Science', gpa: '3.8' }],
 }
 const resume = { work: [{ company: 'Example Company', title: 'Engineer', location: 'Austin', dates: 'Jan 2022 - Present', bullets: ['Built things'] }, { company: 'Sample Studio', title: 'Developer', location: 'Remote', dates: 'Jun 2019 - Dec 2021', bullets: ['Made pages'] }] }
 
@@ -132,9 +135,9 @@ test('Workday layout: waits for sign-in, fills each page from the resume, submit
   assert.equal(asked.length, 0)
   assert.equal(sent.length, 1)
   assert.deepEqual(sent[0].data, {
-    first: 'Alex', phoneType: 'Mobile', file: 'alex-resume.pdf',
+    first: 'Alex', phoneType: 'Mobile', source: 'Careers Site', file: 'alex-resume.pdf',
     jobs: [['Engineer', 'Example Company', true, '01/2022'], ['Developer', 'Sample Studio', false, '06/2019']],
-    schools: [['Example University', "Master's Degree"]], sponsor: 'Yes',
+    schools: [['Example University', "Master's Degree", 'Computer Science']], sponsor: 'Yes',
   })
 })
 
@@ -145,6 +148,13 @@ test('Workday without a person present never waits or submits', async () => {
 })
 
 const login = (accounts = {}, trusted = () => true) => ({ email: 'a@b.co', password: 'Job-hunt-pass-1', trusted, state: () => accounts.state, remember: (_, state) => (accounts.state = state) })
+
+test('a form that shows a different choice is noticed', () => {
+  assert.equal(differs({ type: 'menu', value: 'Recently separated veteran' }, 'I do not wish to self-identify'), true)
+  assert.equal(differs({ type: 'menu', value: 'Yes' }, 'Yes'), false)
+  assert.equal(differs({ type: 'combobox', value: '+1' }, 'United States +1'), false)
+  assert.equal(differs({ type: 'radio', value: 'No' }, 'Yes'), true)
+})
 
 test('Workday with a saved password: creates the account, signs in and submits with nobody there', async () => {
   const accounts = {}
@@ -173,4 +183,34 @@ test('the saved password is never typed outside Workday', async () => {
   assert.match(result.note, /not on Workday/)
   for (const bad of ['http://acme.wd1.myworkdayjobs.com/x', 'https://myworkdayjobs.com.evil.com/', 'https://evilmyworkdayjobs.com/']) assert.equal(isWorkday(bad), false, bad)
   assert.equal(isWorkday('https://acme.wd1.myworkdayjobs.com/x'), true)
+})
+
+test('Workday: a press the page ignored is repeated', async () => {
+  const other = { ...login({}), email: 'slow@b.co' }
+  const { result, sent } = await go('workday-slow', { interactive: false, login: other })
+  assert.equal(result.status, 'applied', JSON.stringify(result))
+  assert.equal(sent.length, 1)
+})
+
+test('a checked application is sent only if nothing changed since', async () => {
+  const seen = await go('workday-new', { interactive: false, submit: false, login: { ...login({}), email: 'check@b.co' } })
+  assert.equal(seen.result.status, 'filled')
+  assert.ok(seen.result.answers.some((row) => row.question === 'Work experience 1' && /Example Company/.test(row.value)))
+  const approved = fingerprint(seen.result.answers, resume)
+  const known = () => login({ state: 'created' })
+  const before = seen.sent.length
+  const changed = await go('workday-new', { interactive: false, approved: 'something else', login: { ...known(), email: 'check@b.co' } })
+  assert.equal(changed.result.status, 'filled')
+  assert.match(changed.result.note, /changed since you checked/)
+  assert.equal(changed.sent.length, before, 'nothing was sent')
+  const same = await go('workday-new', { interactive: false, approved, login: { ...known(), email: 'check@b.co' } })
+  assert.equal(same.result.status, 'applied', JSON.stringify(same.result))
+  assert.equal(same.sent.length, before + 1)
+})
+
+test('Workday: a choice missing from the last page stops the application', async () => {
+  const { result, sent } = await go('workday-wrong')
+  assert.equal(result.status, 'needs-answer')
+  assert.match(result.missing.join(), /last page does not show "Yes"/)
+  assert.equal(sent.length, 0)
 })
