@@ -92,6 +92,19 @@ test('a Word resume keeps its design and gets the best points', () => {
   assert.ok(xml.endsWith('<w:sectPr/></w:body></w:document>'))
 })
 
+test('points cover different needs of the job, and wanted skills come first', () => {
+  const skills = '<w:p><w:r><w:t>Languages:</w:t></w:r><w:r><w:t xml:space="preserve"> Java, C++, Python</w:t></w:r></w:p>'
+  const cloud = '<w:p><w:r><w:t>Cloud:</w:t></w:r><w:r><w:t xml:space="preserve"> Azure, AWS (EC2, Lambda)</w:t></w:r></w:p>'
+  const source = word(paragraph('Acme 2020'), paragraph('Led the core platform team and its many services', true), paragraph('Wrote reports for sales people, monthly', true), paragraph('Kept the office printers in good order', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), skills, cloud)
+  const points = parsePoints('## Acme\n- Built Python tools and Python tests\n- Built Python jobs, more Python\n- Ran Redis caches')
+  const resume = { work: [{ company: 'Acme', bullets: [] }], skills: [{ group: 'Languages', items: [] }, { group: 'Cloud', items: [] }] }
+  const made = tailorDocx(source, resume, { title: 'Engineer', description: 'Python, Redis, AWS, Lambda' }, points)
+  assert.deepEqual(made.resume.work[0].bullets.slice(1).sort(), ['Built Python tools and Python tests', 'Ran Redis caches'])
+  const xml = readZip(made.data)[0].data.toString()
+  assert.match(xml, /> Python, Java, C\+\+</)
+  assert.match(xml, /> AWS \(Lambda, EC2\), Azure</)
+})
+
 test('each job gets a resume folder, whatever its name contains', async () => {
   writeFileSync(join(home, 'private', 'resume.docx'), word(paragraph('Example Company'), paragraph('Built things', true)))
   const { path } = await makeResume({ company: 'A/B: Co', title: '../../Engineer', location: '', url: '' }, { name: 'Alex Example' }, resumeText)
