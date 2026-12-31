@@ -267,12 +267,16 @@ function terminal() {
 /** Where the answers and the picture of the filled form are kept. */
 export const recordFolder = (job) => at('data', 'applications', `${safe(job.company)}-${safe(job.title)}-${safe(job.id).slice(-12)}`)
 
-export async function run(args, { accounts = false, io: given, jobId, approved = false } = {}) {
+/** Chrome works without a window unless a person has something to do in it: sign in, fix a job that got stuck, or watch the real Submit. */
+export const quiet = ({ interactive, reviewing, accounts, show }) => !interactive || (reviewing && !accounts && !show)
+
+export async function run(args, { accounts = false, io: given, jobId, approved = false, show = false } = {}) {
   const { profile, resumeText } = load()
   const practice = flag(args, 'practice') || profile.submit === false
   // Fill in, then wait until the person has checked it and pressed Submit.
   const reviewing = !practice && !approved && profile.review_before_submit === true
   const interactive = Boolean(given) || (!flag(args, 'unattended') && Boolean(process.stdin.isTTY))
+  const hidden = quiet({ interactive, reviewing, accounts, show })
   const limits = { per_day: 10, per_company: 2, seconds_between: 60, ...profile.limits }
   const unlock = lock()
   const io = given ?? (interactive ? terminal() : { say: console.log })
@@ -325,12 +329,12 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
       const { path: resumePath, resume: tailored } = await makeResume(job, profile, resumeText)
       const pay = !profile.salary_expectation && sponsors?.salary(job, payRange(job.salary) ?? payRange(job.description), profile, sponsors.find(job.company))
       if (pay) say(`  Salary answer if asked: ${money(pay.amount)} (${pay.basis})`)
-      browser ??= await openBrowser(at('private', 'browser'), { channel: profile.browser })
+      browser ??= await openBrowser(at('private', 'browser'), { channel: profile.browser, headless: hidden })
       let submitting = false
       const result = await applyTo(browser, job, {
-        job, profile: pay ? { ...profile, salary_expectation: String(pay.amount) } : profile, memory, resume: tailored, resumePath, interactive,
+        job, profile: pay ? { ...profile, salary_expectation: String(pay.amount) } : profile, memory, resume: tailored, resumePath, interactive: interactive && !hidden,
         // The password is read only for a Workday job. "chosen" means you clicked this one job and are there to help.
-        login: job.ats === 'workday' ? openLogin() : null, chosen: Boolean(jobId) && interactive,
+        login: job.ats === 'workday' ? openLogin() : null, chosen: Boolean(jobId) && interactive && !hidden,
         submit: !practice && !reviewing,
         approved: approved ? job.approval : null,
         say,
@@ -346,11 +350,11 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
           return reply?.value ?? null
         },
         human: async (message) => {
-          if (!interactive) return false
+          if (!interactive || hidden) return false
           return io.human(message, job)
         },
         code: async () => (interactive ? io.code(job) : ''),
-        menu: async (message) => (interactive ? io.menu(message, job) : null),
+        menu: async (message) => (interactive && !hidden ? io.menu(message, job) : null),
         onSubmitting: () => {
           submitting = true
           jobs.set(job.id, { status: 'submitting', submittedAt: new Date().toISOString() })

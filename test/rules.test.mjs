@@ -204,3 +204,13 @@ test('family questions are answered No only when they ask just that', () => {
   assert.equal(known('Are you or any family member a government official?', { family: { government: 'no' } }), null)
   assert.equal(pick(['Married', 'Single', 'Divorced'], known('Marital status', profile)), 'Single')
 })
+
+test('Chrome shows a window only when a person has something to do in it', async () => {
+  const { quiet } = await import('../src/cli.mjs')
+  const usual = { interactive: true, reviewing: true, accounts: false, show: false }
+  assert.equal(quiet(usual), true)
+  assert.equal(quiet({ ...usual, interactive: false, reviewing: false }), true)
+  assert.equal(quiet({ ...usual, accounts: true }), false)
+  assert.equal(quiet({ ...usual, show: true }), false)
+  assert.equal(quiet({ ...usual, reviewing: false }), false)
+})

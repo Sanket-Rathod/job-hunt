@@ -142,10 +142,13 @@ const actions = (worker) => ({
     }
   }),
   apply: ({ id }) => {
-    const signin = id && needsAccount(new Jobs().all[id] ?? {})
+    const job = new Jobs().all[id] ?? {}
+    const signin = id && needsAccount(job)
+    // A job that got stuck before is opened in a window, so you can finish it.
+    const show = Boolean(id) && ['needs-answer', 'needs-code', 'needs-signin', 'blocked', 'failed'].includes(job.status)
     worker.start('Applying', async () => {
       retryable(new Jobs())
-      await run([], { io: worker.io(), jobId: id, accounts: signin })
+      await run([], { io: worker.io(), jobId: id, accounts: signin, show })
       worker.say('Finished.')
     })
   },
