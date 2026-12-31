@@ -27,6 +27,7 @@ const HELP = `job-hunt
   npm start skip <number>   remove a job from the list
   npm start run             apply, one job at a time (skips sites that need an account)
   npm start signin          same, for sites where you sign in: Workday, Amazon, Google, Netflix, iCIMS
+  npm start workday         read one Workday company; runs by itself when limits.workday_minutes is set
   npm start daily           scan and apply without waiting for you
   npm start schedule 8:00 12:30 17:00   do that every day at these times ("schedule off" stops it)
   npm start questions       answer questions saved by an unattended run
@@ -102,7 +103,8 @@ function consider(jobs, job, profile, resumeText, sponsors) {
 
 const PAUSE = 4 * 3600000
 
-export async function scan(log = console.log, stopped = () => false) {
+/** With `workday`, read just one Workday company: the one waiting longest. Otherwise read all the other boards. */
+export async function scan(log = console.log, stopped = () => false, { workday = false } = {}) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
   const rules = sponsorRules(profile)
@@ -129,13 +131,18 @@ export async function scan(log = console.log, stopped = () => false) {
   memo.paused = paused
   const servers = (source) => (source.type === 'workday' ? workdayServers(source.url) ?? source.url : null)
   const resting = (source) => Boolean(servers(source)) && paused[servers(source)] > Date.now()
-  const every = rules.required ? sponsorBoards(sponsors, profile).filter((source) => !mine.some((own) => place(own) === place(source))) : []
+  // Workday refuses many visits in a row, so its companies can be read one by one through the day instead.
+  const slowly = profile.limits?.workday_minutes > 0
+  const turn = (source) => (workday ? source.type === 'workday' : !slowly || source.type !== 'workday')
+  const every = (rules.required ? sponsorBoards(sponsors, profile).filter((source) => !mine.some((own) => place(own) === place(source))) : []).filter(turn)
   const extra = every.filter((source) => !resting(source))
   // Boards not read for the longest time come first, so repeated scans cover all of them.
   extra.sort((a, b) => (memo.boards[place(a)] ?? 0) - (memo.boards[place(b)] ?? 0))
-  const useful = rules.required ? mine.filter((source) => !source.company || source.big || !sponsorProblem(sponsors.find(source.company), rules)) : mine
-  const sources = [...useful, ...extra.slice(0, rules.boards_per_scan)]
-  if (extra.length) log(`Reading ${useful.length} of your boards and ${sources.length - useful.length} of ${extra.length} sponsor boards.`)
+  const useful = (rules.required ? mine.filter((source) => !source.company || source.big || !sponsorProblem(sponsors.find(source.company), rules)) : mine).filter(turn)
+  const waited = (source) => memo.boards[place(source)] ?? 0
+  const sources = workday ? [...useful, ...extra].filter((source) => !resting(source)).sort((a, b) => waited(a) - waited(b)).slice(0, 1) : [...useful, ...extra.slice(0, rules.boards_per_scan)]
+  if (workday && !sources.length) return 0
+  if (extra.length && !workday) log(`Reading ${useful.length} of your boards and ${sources.length - useful.length} of ${extra.length} sponsor boards.`)
   let fits = 0
   let left = every.length - extra.length
   let failed = 0
@@ -150,7 +157,7 @@ export async function scan(log = console.log, stopped = () => false) {
       // Titles that never match are not stored: big boards would fill the history with noise.
       const good = found.map((job) => (source.big ? { ...job, big: true } : job)).filter((job) => titleWanted(job.title, profile.search)).filter((job) => consider(jobs, job, profile, resumeText, sponsors)?.fit).length
       fits += good
-      if (good || !extra.length || index % 25 === 24) log(`[${index + 1}/${sources.length}] ${name}: ${found.length} read, ${good} new fit`)
+      if (good || workday || !extra.length || index % 25 === 24) log(`[${index + 1}/${sources.length}] ${name}: ${found.length} read, ${good} new fit`)
     } catch (error) {
       if (error instanceof SlowDown && servers(source)) {
         paused[servers(source)] = Date.now() + PAUSE
@@ -160,19 +167,24 @@ export async function scan(log = console.log, stopped = () => false) {
         continue
       }
       failed++
-      if (!extra.length) log(`[${index + 1}/${sources.length}] ${name}: skipped (${error.message})`)
+      if (workday || !extra.length) log(`[${index + 1}/${sources.length}] ${name}: skipped (${error.message})`)
     }
     memo.boards[place(source)] = Date.now()
     jobs.save()
     writeJson(at('data', 'scans.json'), memo)
-    if (stopped()) return log('\nStopped.')
+    if (stopped()) {
+      log('\nStopped.')
+      return fits
+    }
     if (await giveWay()) jobs.reload()
     await sleep(200)
   }
-  await prepare(jobs, profile, resumeText)
+  if (!workday || fits) await prepare(jobs, profile, resumeText)
+  if (workday) return fits
   if (left) log(`\n${left} Workday boards were not read, because Workday asked for fewer visits. They go first next time.`)
   if (failed) log(`${failed} boards could not be read.`)
   log(`\n${fits} new matching job${fits === 1 ? '' : 's'}.`)
+  return fits
 }
 
 const money = (amount) => `$${Math.round(amount).toLocaleString('en-US')}`
@@ -492,6 +504,27 @@ export async function hunt(io) {
   await run(['--unattended'], { io })
 }
 
+/** Read one Workday company, and fill in what fits. Started every few minutes, so it leaves at once when other work is going on. */
+export async function oneWorkday(log = console.log) {
+  let unlock
+  try {
+    unlock = lock()
+  } catch {
+    return 0
+  }
+  let fits = 0
+  try {
+    fits = await scan((line) => log(`${new Date().toLocaleString()} ${line.trim()}`), undefined, { workday: true })
+  } finally {
+    unlock()
+  }
+  if (!fits) return 0
+  await run(['--unattended'])
+  const review = new Jobs().list('review').length
+  if (review) notify(`${review} job${review === 1 ? '' : 's'} to check in Job Hunt.`)
+  return fits
+}
+
 export async function daily() {
   console.log(`\n=== ${new Date().toLocaleString()}`)
   const before = new Set(new Jobs().list('applied').map((job) => job.id))
@@ -535,6 +568,7 @@ export async function main([command, ...args]) {
   }
   if (command === 'signin') return run(args, { accounts: true })
   if (command === 'daily') return daily()
+  if (command === 'workday') return oneWorkday()
   if (command === 'schedule') return schedule(args)
   if (command === 'app') return (await import('./schedule.mjs')).installApp()
   if (command === undefined || command === 'page') return (await import('./app.mjs')).open({ quiet: args.includes('--quiet') })

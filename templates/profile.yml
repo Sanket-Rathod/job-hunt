@@ -91,4 +91,5 @@ limits:
   per_day: 10                   # 0 = no limit
   per_company: 2
   seconds_between: 60
+  workday_minutes: 0            # 2 = read one Workday company every 2 minutes, all day. Set your times again after changing it
 browser: chrome

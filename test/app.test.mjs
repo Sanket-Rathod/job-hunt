@@ -213,6 +213,9 @@ test('several run times are accepted and bad ones are refused', () => {
   assert.deepEqual(readTimes(['8:00, 17:30']), [[8, 0], [17, 30]])
   assert.throws(() => readTimes(['25:00']), /not a time/)
   assert.equal(plist([[8, 0], [17, 30]]).match(/<key>Hour<\/key>/g).length, 2)
+  const slow = plist([], { args: ['workday'], every: 120 })
+  assert.match(slow, /<key>StartInterval<\/key><integer>120<\/integer>/)
+  assert.doesNotMatch(slow, /StartCalendarInterval/)
 })
 
 test('details typed on the page are saved without losing the rest of the profile', async () => {

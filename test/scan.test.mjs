@@ -6,7 +6,8 @@ import test from 'node:test'
 
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-'))
 process.env.JOB_HUNT_HOME = home
-const { scan } = await import('../src/cli.mjs')
+const { oneWorkday, scan } = await import('../src/cli.mjs')
+const { lock } = await import('../src/store.mjs')
 const { pace, workdayServers } = await import('../src/sources.mjs')
 
 test('Workday is read gently and left alone when it asks for fewer visits', async () => {
@@ -44,6 +45,32 @@ test('Workday is read gently and left alone when it asks for fewer visits', asyn
     writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ ...memo(), paused: { 'wd1.myworkdayjobs.com': Date.now() - 1 } }))
     visits.length = 0
     await scan(() => {})
+    assert.equal(visits.length, 4)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test('Workday companies are read one by one when that is asked for', async () => {
+  const profile = join(home, 'private', 'profile.yml')
+  writeFileSync(profile, readFileSync(profile, 'utf8') + 'limits: { workday_minutes: 2 }\n')
+  writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ boards: { 'https://one.wd1.myworkdayjobs.com/Jobs': 5 } }))
+  const visits = []
+  const real = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const name = new URL(url).host.split('.')[0]
+    visits.push(name)
+    return name === 'two' ? new Response('<html>', { status: 429 }) : Response.json({ jobPostings: [] })
+  }
+  try {
+    await scan(() => {})
+    assert.deepEqual(visits, [])
+    for (let turn = 0; turn < 4; turn++) await oneWorkday(() => {})
+    // "two" refused, so its servers rest, and "four" is the only one left.
+    assert.deepEqual(visits, ['two', 'four', 'four', 'four'])
+    const unlock = lock()
+    await oneWorkday(() => {})
+    unlock()
     assert.equal(visits.length, 4)
   } finally {
     globalThis.fetch = real
