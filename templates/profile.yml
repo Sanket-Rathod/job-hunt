@@ -28,7 +28,7 @@ willing_to_relocate: false
 text_messages: false            # agree to receive text messages?
 salary_expectation: ""          # empty = use the posted range, or H-1B pay data if you built it
 notice_period: ""
-heard_from: ""                  # for "How did you hear about us?"
+heard_from: []                  # for "How did you hear about us?", such as [Careers page, LinkedIn]
 
 # Voluntary questions. "decline" picks the option not to say.
 eeo:

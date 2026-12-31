@@ -108,3 +108,13 @@ test('simple facts are recognised in other wording', () => {
   assert.equal(known('Who is your current/most recent employer?*', more).text, 'Acme')
   assert.equal(known('What is your current/most recent job title?*', more).text, 'Engineer')
 })
+
+test('"How did you hear about us" uses the first place the form offers', () => {
+  const answer = known('How did you hear about Acme?*', { ...profile, heard_from: ['Careers page', 'Company website', 'LinkedIn'] })
+  assert.equal(answer.text, 'Careers page')
+  assert.equal(pick(['LinkedIn', 'Acme Careers Site', 'Company Website'], answer), 'Acme Careers Site')
+  assert.equal(pick(['LinkedIn', 'Employee referral', 'Our website'], answer), 'Our website')
+  assert.equal(pick(['LinkedIn Recruiter', 'LinkedIn', 'Career fair event'], answer), 'LinkedIn')
+  assert.equal(pick(['Friend', 'Event'], answer), null)
+  assert.equal(known('How did you hear about us?', profile), null)
+})

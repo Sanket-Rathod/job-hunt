@@ -103,3 +103,16 @@ test('several run times are accepted and bad ones are refused', () => {
   assert.throws(() => readTimes(['25:00']), /not a time/)
   assert.equal(plist([[8, 0], [17, 30]]).match(/<key>Hour<\/key>/g).length, 2)
 })
+
+test('details typed on the page are saved without losing the rest of the profile', async () => {
+  const file = join(home, 'private', 'profile.yml')
+  writeFileSync(file, `# keep me\n${readFileSync(file, 'utf8')}`)
+  assert.equal((await post('/api/details', { email: 'nope' })).status, 400)
+  assert.equal((await post('/api/details', { address: '1 Main: St #2', postal_code: '01234', heard_from: 'Careers page, LinkedIn', work: 'x' })).status, 200)
+  const details = JSON.parse((await ask('GET', '/api/details')).text)
+  assert.deepEqual([details.address, details.postal_code, details.heard_from, details.email], ['1 Main: St #2', '01234', 'Careers page, LinkedIn', 'a@b.co'])
+  const saved = readFileSync(file, 'utf8')
+  assert.match(saved, /# keep me/)
+  assert.match(saved, /titles: \[ ?Engineer ?\]/)
+  assert.doesNotMatch(saved, /work:/)
+})
