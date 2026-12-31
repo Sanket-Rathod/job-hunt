@@ -75,6 +75,21 @@ function family(q, profile) {
   return null
 }
 
+const MOVING = /expense|own cost|assist|reimburs|relocation (support|package)/
+
+/** "Can you work from our office three days a week?" Not where you live now, nor questions with money, visas or other conditions in them. */
+export const workplace = (q) =>
+  /^(this (role|position|job)[^?]*[.,] )?(can|could|would|will|are|do) you\b/.test(q) &&
+  /\b(able|willing|open|comfortable|okay|ok|happy|agree|can you|could you|will you|would you)\b/.test(q) &&
+  /hybrid|on-?site|in[- ](the )?(office|person)|(from|at|to|in) (the|our|an?)\b[^?]*\boffice|days (a|per|each) week|work(ing)? remote|relocat|commut/.test(q) &&
+  !/currently (live|reside|located|based)|do you (live|reside)|assist|expense|own cost|reimburs|sponsor|visa|authori[sz]|citizen|clearance|travel|weekend|night|shift|on-?call|overtime|\bwithout\b|\bonly\b|\bprefer|require|years|experience|salary|contract/.test(q)
+
+/** For a form with room for one school: the latest degree that is finished. */
+export function latestSchool(profile, year = new Date().getFullYear()) {
+  const finished = (profile.education ?? []).filter((school) => !school.to || school.to <= year)
+  return finished.sort((a, b) => (b.to ?? 0) - (a.to ?? 0))[0] ?? null
+}
+
 /** Answer from the profile, or return null when a person should decide. */
 export function known(question, profile) {
   const q = norm(question)
@@ -101,6 +116,11 @@ export function known(question, profile) {
     if (/^(country|country phone code|country\/territory phone code)$/.test(q)) return text(profile.country)
     if (/^(state|state\/province|province|region)$/.test(q)) return text(profile.state_name || profile.state)
     if (/^city$/.test(q)) return text(profile.city)
+    const school = latestSchool(profile)
+    const either = (...names) => (names.flat().filter(Boolean).length ? { text: names.flat().filter(Boolean)[0], any: names.flat().filter(Boolean) } : null)
+    if (school && /^(school|university|college)( name)?$|^school or university$/.test(q)) return either(school.names, school.school)
+    if (school && /^degree$/.test(q)) return either(school.degree && `${school.degree}'s Degree`, school.degree, school.as)
+    if (school && /^(discipline|major|field of study)$/.test(q)) return either(school.field, school.field_as)
     if (/postal|zip/.test(q)) return text(profile.postal_code)
     if (/^(street )?address( line 1)?$/.test(q)) return text(street(profile))
     if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
@@ -110,9 +130,15 @@ export function known(question, profile) {
   if (/^(who|what) is your current(\/most recent| or most recent)? (company|employer)\??$/.test(q)) return text(profile.current_company)
   if (/^what is your current(\/most recent| or most recent)? (job )?title\??$/.test(q)) return text(profile.current_title)
   if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return !/total|\bote\b/.test(q) || !profile.salary_expectation ? text(profile.salary_expectation) : text(`Base salary of $${Number(profile.salary_expectation).toLocaleString('en-US')}; open to discussing total compensation`)
-  if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
+  if (/(willing|open|able) to relocat/.test(q) && words <= 12 && !MOVING.test(q)) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
+  if (profile.any_workplace === true && workplace(q)) return yes(true)
+  // Only someone who said they would pay for the move themselves is answered for.
+  if (profile.relocate_own_expense === true && /relocat/.test(q) && MOVING.test(q) && !/sponsor|visa|authori[sz]/.test(q)) {
+    if (/\b(require|need)\b/.test(q)) return yes(false)
+    if (/\b(willing|open|able|comfortable|okay)\b/.test(q) && /own (expense|cost)|without/.test(q)) return yes(true)
+  }
   if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)
-  if (/how did you (first )?(hear|find|learn)/.test(q)) {
+  if (/how did you (first |initially |originally )?(hear|find|learn)/.test(q)) {
     const places = [profile.heard_from ?? []].flat().filter(Boolean)
     return places.length ? { text: String(places[0]), any: places.map(String) } : null
   }

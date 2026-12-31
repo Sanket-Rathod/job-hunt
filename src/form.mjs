@@ -130,7 +130,9 @@ async function openOptions(page, field, query = '') {
   await listsClosed(page)
   await box.click({ timeout: 8000 })
   let options = await readOptions(page, field.type === 'prompt' ? 2500 : 1200)
-  if (!options.length && query && field.type !== 'menu') {
+  // A very long list shows only its first part until something is typed.
+  const partial = field.type === 'combobox' && options.length >= 100 && !options.some((option) => norm(option) === norm(query))
+  if ((!options.length || partial) && query && field.type !== 'menu') {
     await box.fill('')
     await box.pressSequentially(query, { delay: 15 })
     if (field.type === 'prompt') await box.press('Enter')

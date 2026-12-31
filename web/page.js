@@ -93,7 +93,7 @@ function loginCard() {
 }
 
 const tabs = {
-  waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find new jobs".')]) },
+  waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find jobs and fill them in".')]) },
   review: {
     name: () => `Review (${state.review.length})`,
     draw: () => (state.review.length ? state.review.map((job) => {

@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
-import { Memory } from './answers.mjs'
+import { known, Memory, pick } from './answers.mjs'
 import { draftWhy } from './draft.mjs'
 import { hasLogin, openLogin } from './login.mjs'
 import { notify, schedule } from './schedule.mjs'
@@ -100,7 +100,7 @@ function consider(jobs, job, profile, resumeText, sponsors) {
   return verdict
 }
 
-export async function scan(log = console.log) {
+export async function scan(log = console.log, stopped = () => false) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
   const rules = sponsorRules(profile)
@@ -143,6 +143,7 @@ export async function scan(log = console.log) {
     memo.boards[place(source)] = Date.now()
     jobs.save()
     writeJson(at('data', 'scans.json'), memo)
+    if (stopped()) return log('\nStopped.')
     if (await giveWay()) jobs.reload()
     await sleep(200)
   }
@@ -196,6 +197,23 @@ export async function askPerson(io, { question, options, multiple, essay, job })
 export function openMemory(resumeText) {
   const path = at('private', 'answers.json')
   return new Memory(readJson(path, {}), (data) => writeJson(path, data), parseResume(resumeText).work.map((entry) => entry.company))
+}
+
+/** Drop waiting questions that a saved answer or your details can answer by now. Jobs with none left can be filled in again. */
+export function settleQuestions(jobs, profile, memory) {
+  const pending = readJson(at('data', 'questions.json'), [])
+  const left = pending.filter((row) => {
+    const job = jobs.all[row.jobId]
+    if (!job) return false
+    if (memory.get(row.question, job) !== undefined) return false
+    const answer = row.essay ? null : known(row.question, profile)
+    // Of a very long list only the first part was seen, so the answer may well be in the rest.
+    return !(answer && (!row.options?.length || row.options.length >= 100 || pick(row.options, answer)))
+  })
+  if (left.length === pending.length) return
+  writeJson(at('data', 'questions.json'), left)
+  const touched = new Set(pending.map((row) => row.jobId))
+  for (const job of jobs.list('needs-answer')) if (touched.has(job.id) && !left.some((row) => row.jobId === job.id)) jobs.set(job.id, { status: 'new', missing: [] })
 }
 
 const folderName = (job) => `${job.company} - ${job.title}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110).replace(/[. ]+$/, '')
@@ -276,13 +294,13 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
   const practice = flag(args, 'practice') || profile.submit === false
   // Fill in, then wait until the person has checked it and pressed Submit.
   const reviewing = !practice && !approved && profile.review_before_submit === true
-  const interactive = Boolean(given) || (!flag(args, 'unattended') && Boolean(process.stdin.isTTY))
+  const interactive = !flag(args, 'unattended') && (Boolean(given) || Boolean(process.stdin.isTTY))
   const hidden = quiet({ interactive, reviewing, accounts, show })
   const limits = { per_day: 10, per_company: 2, seconds_between: 60, ...profile.limits }
   const io = given ?? (interactive ? terminal() : { say: console.log })
   const say = io.say
   // One job was clicked by a person, so it goes before work in the background.
-  const unlock = jobId ? await takeTurn(say) : lock()
+  const unlock = jobId ? await takeTurn(say) : flag(args, 'unattended') ? await takeTurn(say, { ahead: false }) : lock()
   const sponsors = await openSponsors()
   let browser
   try {
@@ -293,6 +311,7 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
     const memory = openMemory(resumeText)
     const resume = parseResume(resumeText)
     if (!resume.work.length) throw new Error('private/resume.md has no work experience. See templates/resume.md for the layout.')
+    settleQuestions(jobs, profile, memory)
     const pending = readJson(at('data', 'questions.json'), [])
     const waiting = queue(jobs)
     const only = option(args, 'only')
@@ -436,16 +455,22 @@ export function retryable(jobs) {
   for (const job of jobs.list('needs-code')) jobs.set(job.id, { status: 'new', submittedAt: null })
 }
 
-export async function daily() {
-  console.log(`\n=== ${new Date().toLocaleString()}`)
-  const before = new Set(new Jobs().list('applied').map((job) => job.id))
-  const unlock = lock()
+/** Look for new jobs, then fill in every match. Questions are kept for later, so nothing stops in the middle. */
+export async function hunt(io) {
+  const unlock = await takeTurn(io?.say, { ahead: false })
   try {
-    await scan()
+    await scan(io?.say, io?.stopped)
   } finally {
     unlock()
   }
-  await run(['--unattended'])
+  if (io?.stopped()) return
+  await run(['--unattended'], { io })
+}
+
+export async function daily() {
+  console.log(`\n=== ${new Date().toLocaleString()}`)
+  const before = new Set(new Jobs().list('applied').map((job) => job.id))
+  await hunt()
   const jobs = new Jobs()
   const sent = jobs.list('applied').filter((job) => !before.has(job.id)).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length

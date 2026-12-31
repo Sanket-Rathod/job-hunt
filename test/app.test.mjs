@@ -75,6 +75,36 @@ test('the page passes questions to the person and Stop ends the wait', async () 
   assert.equal(await code, '')
 })
 
+test('questions the details can answer are not asked again', async () => {
+  const { settleQuestions } = await import('../src/cli.mjs')
+  const { Jobs, readJson, writeJson } = await import('../src/store.mjs')
+  const [jobsFile, questionsFile] = ['jobs.json', 'questions.json'].map((name) => join(home, 'data', name))
+  const saved = [readJson(jobsFile, {}), readJson(questionsFile, [])]
+  writeJson(jobsFile, { s: { id: 's', company: 'Acme', status: 'needs-answer' }, t: { id: 't', company: 'Bolt', status: 'needs-answer' } })
+  writeJson(questionsFile, [{ jobId: 's', question: 'School*', options: Array(100).fill('Another School') }, { jobId: 's', question: 'Discipline*', options: ['Physics', 'Art'] }, { jobId: 't', question: 'Shoe size?', options: [] }])
+  const jobs = new Jobs()
+  settleQuestions(jobs, { education: [{ school: 'Example University', degree: 'Bachelor', field: 'Physics', to: 2015 }] }, { get: () => undefined })
+  assert.deepEqual(readJson(questionsFile, []).map((row) => row.question), ['Shoe size?'])
+  assert.deepEqual([jobs.all.s.status, jobs.all.t.status], ['new', 'needs-answer'])
+  writeJson(jobsFile, saved[0])
+  writeJson(questionsFile, saved[1])
+})
+
+test('a click during other work waits its turn instead of being refused', async () => {
+  const { worker } = app
+  const order = []
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+  worker.start('Search', async () => { await pause(120); order.push('search') })
+  assert.throws(() => worker.start('Search', async () => {}), /already running/)
+  worker.start('Submit', async () => { await pause(40); order.push('first') }, { next: true })
+  worker.start('Submit', async () => { throw new Error('no') }, { next: true })
+  worker.start('Submit', async () => order.push('second'), { next: true })
+  await pause(250)
+  assert.deepEqual(order, ['first', 'second', 'search'])
+  assert.equal(worker.busy, null)
+  assert.match(worker.lines.join(), /Problem: no/)
+})
+
 const paragraph = (text, bullet) => `<w:p>${bullet ? '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>' : ''}<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`
 const word = (...rows) => writeZip([{ name: 'word/document.xml', data: Buffer.from(`<w:document><w:body>${rows.join('')}<w:sectPr/></w:body></w:document>`) }, { name: 'word/styles.xml', data: Buffer.from('<same/>') }])
 
