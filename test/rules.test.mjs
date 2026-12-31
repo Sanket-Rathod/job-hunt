@@ -204,3 +204,38 @@ test('family questions are answered No only when they ask just that', () => {
   assert.equal(known('Are you or any family member a government official?', { family: { government: 'no' } }), null)
   assert.equal(pick(['Married', 'Single', 'Divorced'], known('Marital status', profile)), 'Single')
 })
+
+test('Chrome shows a window only when a person has something to do in it', async () => {
+  const { quiet } = await import('../src/cli.mjs')
+  const usual = { interactive: true, reviewing: true, accounts: false, show: false }
+  assert.equal(quiet(usual), true)
+  assert.equal(quiet({ ...usual, interactive: false, reviewing: false }), true)
+  assert.equal(quiet({ ...usual, accounts: true }), false)
+  assert.equal(quiet({ ...usual, show: true }), false)
+  assert.equal(quiet({ ...usual, reviewing: false }), false)
+})
+
+test('a click goes before work in the background, which then carries on', async () => {
+  const { spawn } = await import('node:child_process')
+  const { mkdtempSync, readFileSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { takeTurn } = await import('../src/store.mjs')
+  const folder = mkdtempSync(join(tmpdir(), 'job-hunt-'))
+  const files = { path: join(folder, 'run.lock'), turn: join(folder, 'turn') }
+  const store = new URL('../src/store.mjs', import.meta.url).href
+  const long = spawn(process.execPath, ['--input-type=module', '-e', `import {lock,giveWay,sleep} from '${store}';const f=${JSON.stringify(files)};lock(f.path);console.log('started');while(!(await giveWay(()=>console.log('saved'),f)))await sleep(50);console.log('again')`])
+  let said = ''
+  long.stdout.on('data', (part) => (said += part))
+  const ended = new Promise((done) => long.on('close', done))
+  while (!said.includes('started')) await new Promise((done) => setTimeout(done, 20))
+  const unlock = await takeTurn(() => {}, { ...files, waitMs: 10000 })
+  assert.match(said, /saved/)
+  assert.equal(readFileSync(files.path, 'utf8'), String(process.pid))
+  assert.equal(existsSync(files.turn), false)
+  await new Promise((done) => setTimeout(done, 800))
+  assert.doesNotMatch(said, /again/)
+  unlock()
+  await ended
+  assert.match(said, /again/)
+})

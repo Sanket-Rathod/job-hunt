@@ -128,8 +128,7 @@ const actions = (worker) => ({
   redo: ({ id }) => {
     if (new Jobs().all[id]?.status !== 'review') throw new Error('That job is not ready to check.')
     worker.start('Filling in again', async () => {
-      new Jobs().set(id, { status: 'new', note: undefined })
-      await run([], { io: worker.io(), jobId: id })
+      await run([], { io: worker.io(), jobId: id, first: (jobs) => jobs.set(id, { status: 'new', note: undefined }) })
       worker.say('Finished.')
     })
   },
@@ -142,10 +141,12 @@ const actions = (worker) => ({
     }
   }),
   apply: ({ id }) => {
-    const signin = id && needsAccount(new Jobs().all[id] ?? {})
+    const job = new Jobs().all[id] ?? {}
+    const signin = id && needsAccount(job)
+    // A job that got stuck before is opened in a window, so you can finish it.
+    const show = Boolean(id) && ['needs-answer', 'needs-code', 'needs-signin', 'blocked', 'failed'].includes(job.status)
     worker.start('Applying', async () => {
-      retryable(new Jobs())
-      await run([], { io: worker.io(), jobId: id, accounts: signin })
+      await run([], { io: worker.io(), jobId: id, accounts: signin, show, first: retryable })
       worker.say('Finished.')
     })
   },
