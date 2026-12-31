@@ -149,9 +149,8 @@ export class Sponsors {
     this.byAlias = db.prepare('SELECT c.* FROM aliases a JOIN companies c USING(company) WHERE a.alias=?')
     this.byPlace = db.prepare('SELECT county FROM places WHERE city=? AND state=?')
     this.byCounty = db.prepare('SELECT level, pay FROM wages WHERE state=? AND county=? ORDER BY level')
-    this.history = db.prepare(`SELECT pay FROM filings WHERE company=? AND soc='${SOFTWARE}' AND state=? AND pay IS NOT NULL AND title LIKE '%senior%' ORDER BY pay`)
-    this.own = db.prepare(`SELECT title, state, pay, level FROM filings WHERE company=? AND soc='${SOFTWARE}' AND pay IS NOT NULL ORDER BY pay`)
-    this.market = db.prepare(`SELECT pay FROM filings WHERE state=? AND county=? AND soc='${SOFTWARE}' AND pay IS NOT NULL AND title LIKE '%senior%' ORDER BY pay`)
+    this.own = db.prepare(`SELECT state, pay, level FROM filings WHERE company=? AND soc='${SOFTWARE}' AND pay IS NOT NULL ORDER BY pay`)
+    this.market = db.prepare(`SELECT pay FROM filings WHERE state=? AND county=? AND soc='${SOFTWARE}' AND pay IS NOT NULL ORDER BY pay`)
   }
 
   find(name) {
@@ -183,50 +182,42 @@ export class Sponsors {
     return options.sort((a, b) => a.start[3] - b.start[3])[0] ?? null
   }
 
-  /** What this company itself reported paying software developers: in this state if it did, and senior ones if there are enough. */
+  /** What this company itself reported paying software developers: in this state if it did. Job titles do not matter, only the pay. */
   filed(company, area) {
     const all = company ? this.own.all(company.company) : []
     const near = all.filter((row) => row.state === area?.state)
-    const pool = near.length ? near : all
-    const senior = pool.filter((row) => /\b(senior|sr)\b/i.test(row.title))
-    const rows = senior.length >= 3 ? senior : pool
+    const rows = near.length ? near : all
     if (!rows.length) return null
     const middle = (list) => list[Math.floor(list.length / 2)]
     // A filing states a level, but pay well above it counts for the level it reaches.
     const levels = rows.map((row) => Math.max(row.level ?? 0, area ? area.start.filter((start) => row.pay >= start).length : 0)).sort((a, b) => a - b)
-    return { count: rows.length, low: rows[0].pay, middle: middle(rows).pay, high: rows.at(-1).pay, level: middle(levels) }
+    return { count: rows.length, low: rows[0].pay, middle: middle(rows).pay, high: rows.at(-1).pay, level: middle(levels), best: levels.at(-1) }
   }
 
   /**
    * A base salary to ask for. With a posted range: its middle, or more if that reaches level 4 within the range.
    * Without one: what this company paid in its own filings, raised to the wage level you want when that is about the most it paid.
-   * Only a company without filings gets the usual senior pay of the area.
+   * Only a company without filings gets the usual software pay of the area, raised in the same way.
    */
   salary(job, range, profile, company, wanted = 0) {
     const area = this.area(job, profile)
     const round = (amount) => Math.ceil(amount / 1000) * 1000
     if (range) return { amount: Math.min(range[1], round(Math.max((range[0] + range[1]) / 2, Math.min(area?.start[3] ?? 0, range[1])))), basis: 'posted range' }
     const own = this.filed(company, area)
+    const aim = area?.start[wanted - 1] ?? 0
     if (own) {
-      const aim = area?.start[wanted - 1] ?? 0
       return { amount: round(Math.max(own.middle, aim <= own.high * 1.05 ? aim : own.high)), basis: "this company's H-1B filings" }
     }
     const rows = area ? this.market.all(area.state, area.county) : []
-    return rows.length >= 3 ? { amount: round(rows[Math.floor(rows.length / 2)].pay), basis: `H-1B filings in ${area.county}, ${area.state}` } : null
+    return rows.length >= 3 ? { amount: round(Math.max(rows[Math.floor(rows.length / 2)].pay, aim)), basis: `H-1B filings in ${area.county}, ${area.state}` } : null
   }
 
-  /** Estimate a job's wage level from the middle of its pay range and the cheapest listed place. */
-  wage(job, range, profile, company) {
-    const best = this.area(job, profile)
-    if (!best) return null
-    let pay = range && Math.round((range[0] + range[1]) / 2)
-    let basis = 'posted pay'
-    if (!pay && company) {
-      const past = this.history.all(company.company, best.state)
-      if (past.length >= 2) [pay, basis] = [past[Math.floor(past.length / 2)].pay, 'pay in past filings']
-    }
-    if (!pay) return null
-    return { level: best.start.filter((start) => pay >= start).length, pay, basis, county: `${best.county}, ${best.state}`, levelFour: best.start[3] }
+  /** The wage level of a posted pay range: its middle, in the cheapest listed place. */
+  wage(job, range, profile) {
+    const area = range && this.area(job, profile)
+    if (!area) return null
+    const pay = Math.round((range[0] + range[1]) / 2)
+    return { level: area.start.filter((start) => pay >= start).length, pay, basis: 'posted pay', county: `${area.county}, ${area.state}`, levelFour: area.start[3] }
   }
 }
 
