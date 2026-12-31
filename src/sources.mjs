@@ -27,8 +27,9 @@ const last = new Map()
 
 /** Which site a request counts for, and how long to wait between two of them. */
 function visitTo(url) {
-  const { host } = new URL(url)
+  const { host, pathname } = new URL(url)
   if (workdayServers(url)) return ['workday', pace.workdayMs]
+  if (pathname.startsWith('/api/pcsx/')) return [host, pace.smallMs]
   // Every Recruitee company has its own address on the same servers.
   if (host.endsWith('.recruitee.com')) return ['recruitee', pace.smallMs]
   return [host, ['apply.workable.com', 'api.rippling.com'].includes(host) ? pace.smallMs : pace.siteMs]
@@ -44,7 +45,9 @@ async function json(url, body) {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   })
-  if (response.status === 429 || response.headers.get('cf-mitigated') === 'challenge') throw new SlowDown(`${new URL(url).host} asked for fewer visits`)
+  // Eightfold says "Please try again later" in plain text.
+  const busy = url.includes('/api/pcsx/') && !/json/.test(response.headers.get('content-type') ?? '')
+  if (busy || response.status === 429 || response.headers.get('cf-mitigated') === 'challenge') throw new SlowDown(`${new URL(url).host} asked for fewer visits`)
   if (!response.ok) throw new Error(`${response.status} from ${new URL(url).host}`)
   return response.json()
 }
@@ -199,6 +202,25 @@ export async function readBoard(source, { titles = [], maxAge = Infinity, wanted
         id: `amazon:${row.id_icims}`, ats: 'amazon', company: 'Amazon', big: true, title: row.title, location: row.normalized_location ?? row.location, postedAt: new Date(row.posted_date).toISOString(),
         url: `https://www.amazon.jobs${row.job_path}`, applyUrl: row.url_next_step, description: toText([row.description, row.basic_qualifications, row.preferred_qualifications].join('<br>')),
       })))
+    }
+    return jobs
+  }
+  // Career sites run by Eightfold, such as Microsoft's. Their robots.txt allows this list, but they want few visits.
+  if (type === 'eightfold') {
+    const ask = (path) => json(`https://${source.host}/api/pcsx/${path}&domain=${board}`)
+    const newest = Date.now() - maxAge * 864e5
+    const jobs = []
+    for (let start = 0; start < 50; start += 10) {
+      const rows = (await ask(`search?query=software%20engineer&location=United%20States&start=${start}&sort_by=timestamp`)).data.positions
+      const fresh = rows.filter((row) => row.postedTs * 1000 >= newest)
+      for (const row of fresh) {
+        const id = `eightfold:${board}:${row.id}`
+        if (!wanted(row.name) || known(id) || jobs.some((job) => job.id === id)) continue
+        const detail = (await ask(`position_details?position_id=${row.id}`)).data
+        const url = `https://${source.host}/careers/job/${row.id}`
+        jobs.push({ id, ats: 'eightfold', company, title: row.name, location: (row.standardizedLocations?.length ? row.standardizedLocations : row.locations).join('; '), postedAt: new Date(row.postedTs * 1000).toISOString(), url, applyUrl: url, description: toText(detail.jobDescription) })
+      }
+      if (rows.length < 10 || fresh.length < rows.length) break
     }
     return jobs
   }

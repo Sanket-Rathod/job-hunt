@@ -15,4 +15,6 @@ sources:
 #  - { type: amazon, company: Amazon, big: true }
 #  - { type: google, company: Google, big: true }
 #  - { type: netflix, company: Netflix, big: true }
+#  - { type: eightfold, host: apply.careers.microsoft.com, board: microsoft.com, company: Microsoft, big: true }
+#  - { type: eightfold, host: careers.qualcomm.com, board: qualcomm.com, company: Qualcomm, big: true }
 # Meta, iCIMS and other sites: add one job at a time with "npm start add <url>".
