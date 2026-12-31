@@ -60,10 +60,11 @@ export function tailorDocx(buffer, resume, job, points = []) {
     if (!company) continue
     const extra = points.filter((point) => same(point.company).startsWith(same(company.company)) || same(company.company).startsWith(same(point.company)))
     const known = new Set(group.map((bullet) => same(bullet.text)))
+    // With many extra points, your own first point stays on top: it tells the reader what the job was.
     const choices = [
       ...group.map((bullet, order) => ({ text: bullet.text, xml: bullet.xml, order })),
       ...extra.filter((point) => !known.has(same(point.text.replace(/\*\*/g, '')))).map((point, order) => ({ text: point.text.replace(/\*\*/g, ''), xml: paragraph(group[0].xml, point.text), order: 100 + order })),
-    ].sort((a, b) => score(b.text) - score(a.text) || a.order - b.order)
+    ].sort((a, b) => (extra.length ? (b.order === 0) - (a.order === 0) : 0) || score(b.text) - score(a.text) || a.order - b.order)
     let room = group.reduce((sum, bullet) => sum + bullet.text.length, 0) * 1.03
     const chosen = []
     for (const choice of choices) {

@@ -78,13 +78,13 @@ const paragraph = (text, bullet) => `<w:p>${bullet ? '<w:pPr><w:numPr><w:numId w
 const word = (...rows) => writeZip([{ name: 'word/document.xml', data: Buffer.from(`<w:document><w:body>${rows.join('')}<w:sectPr/></w:body></w:document>`) }, { name: 'word/styles.xml', data: Buffer.from('<same/>') }])
 
 test('a Word resume keeps its design and gets the best points', () => {
-  const source = word(paragraph('Acme 2020'), paragraph('Wrote internal reports for the sales team', true), paragraph('Built Java services for payments', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), paragraph('Java', true))
+  const source = word(paragraph('Acme 2020'), paragraph('Built Java services for payments', true), paragraph('Wrote internal reports for the sales team', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), paragraph('Java', true))
   const points = parsePoints('## Acme\n- Ran **Kafka** & streams\n## Other\n- Kafka at a different company')
-  const made = tailorDocx(source, { work: [{ company: 'Acme', bullets: [] }] }, { title: 'Engineer', description: 'Kafka and Java' }, points)
+  const made = tailorDocx(source, { work: [{ company: 'Acme', bullets: [] }] }, { title: 'Engineer', description: 'Kafka streams' }, points)
   const files = readZip(made.data)
   const xml = files[0].data.toString()
   assert.equal(files[1].data.toString(), '<same/>')
-  assert.equal(made.resume.work[0].bullets.length, 2)
+  assert.deepEqual(made.resume.work[0].bullets, ['Built Java services for payments', 'Ran Kafka & streams'], 'your first point stays on top')
   assert.match(xml, /<w:b\/><w:sz w:val="20"\/><\/w:rPr><w:t xml:space="preserve">Kafka</)
   assert.match(xml, /Built Java services/)
   assert.match(xml, />Java<\/w:t>/)
