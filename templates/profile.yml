@@ -33,6 +33,11 @@ notice_period: ""
 heard_from: []                  # for "How did you hear about us?", such as [Careers page, LinkedIn]
 
 # Voluntary questions. "decline" picks the option not to say.
+# Leave out what you want to be asked about.
+#family:
+#  spouse: "no"
+#  government: "no"      # no relative works or worked in government
+
 eeo:
   gender: decline
   hispanic: decline

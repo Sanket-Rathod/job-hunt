@@ -193,3 +193,14 @@ test('race and veteran answers use the wording the form offers', () => {
   assert.equal(pick(['I am a protected veteran', 'I am not a protected veteran'], veteran), 'I am not a protected veteran')
   assert.equal(pick(['I identify as a veteran, just not a protected veteran', 'Disabled veteran'], veteran), null)
 })
+
+test('family questions are answered No only when they ask just that', () => {
+  const profile = { family: { spouse: 'no', government: 'no' }, resume_lists_every_employer: true }
+  const no = ['Do you have a spouse?', 'Are you married?', 'Is your spouse employed by our company?', 'Has any member of your family worked for the government?', 'Do you have any relatives who are government officials?', 'Are you or any family member a current or former government official?', 'Are you or a close associate a politically exposed person, or is a relative one?']
+  for (const question of no) assert.deepEqual(known(question, profile), { yes: false }, question)
+  const ask = ['Do you have any relatives who work at our company?', 'Are you or your spouse a customer of ours?', 'I confirm that no family member works in government', 'Are you not married?', 'Have you ever worked for the government?']
+  for (const question of ask) assert.equal(known(question, profile), null, question)
+  assert.equal(known('Do you have a spouse?', {}), null)
+  assert.equal(known('Are you or any family member a government official?', { family: { government: 'no' } }), null)
+  assert.equal(pick(['Married', 'Single', 'Divorced'], known('Marital status', profile)), 'Single')
+})

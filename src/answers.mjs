@@ -58,12 +58,32 @@ export function workedHere(question, job, employers, profile) {
   return about ? { yes: false } : null
 }
 
+const SPOUSE = /\b(spouse|husband|wife|domestic partner|life partner|married)\b/
+const RELATIVES = /\b(famil(y|ies)|relatives?|household|spouse|parents?|siblings?|close associates?)\b/
+const GOVERNMENT = /\b(government|public official|public office|politically exposed|state-owned|civil servant|elected official)\b/
+
+/** Questions about relatives in government, and about a spouse. Anything worded another way is asked. */
+function family(q, profile) {
+  const { spouse, government } = profile.family ?? {}
+  const no = (value) => value === false || /^no$/i.test(value ?? '')
+  if (!/^(are|is|do|does|did|have|has|was|were)\b/.test(q) || /\b(not|none|neither|nor|certify|confirm|acknowledge|agree)\b|n't/.test(q)) return null
+  if (GOVERNMENT.test(q) && RELATIVES.test(q)) {
+    // "You or a relative" is also about you, so it needs a resume that lists every employer.
+    return no(government) && (!/\byou\b(?! have\b)/.test(q.replace(/^do you have/, '')) || profile.resume_lists_every_employer === true) ? { yes: false } : null
+  }
+  if (SPOUSE.test(q) && !/\b(you|yourself|relatives?|famil(y|ies)|parents?|siblings?)\b[^?]*\b(or|and)\b[^?]*\b(spouse|husband|wife|partner)|\b(spouse|husband|wife|partner)\b[^?]*\b(or|and)\b[^?]*\b(relatives?|famil(y|ies)|parents?|siblings?|child(ren)?)\b/.test(q)) return no(spouse) ? { yes: false } : null
+  return null
+}
+
 /** Answer from the profile, or return null when a person should decide. */
 export function known(question, profile) {
   const q = norm(question)
   const words = q.split(' ').length
   const permission = workPermission(q, profile.work)
   if (permission !== undefined) return permission
+  const relatives = family(q, profile)
+  if (relatives) return relatives
+  if (/^(what is your )?marital status\??$/.test(q) && /^no$/i.test(profile.family?.spouse ?? '')) return { text: 'Single', any: ['Single', 'Single, never married', 'Not married', 'Unmarried'] }
   const [first, ...rest] = (profile.name ?? '').split(' ')
   const eeo = profile.eeo ?? {}
   if (words <= 6) {
