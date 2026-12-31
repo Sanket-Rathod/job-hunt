@@ -40,7 +40,7 @@ const profile = {
   name: 'Alex Example', email: 'a@b.co', phone: '5550100', country: 'United States', city: 'Austin', state_name: 'Texas', linkedin: 'linkedin.com/in/alex',
   work: { country: 'United States', authorized: true, needs_sponsorship: true }, eeo: { gender: 'decline' },
   current_company: 'Example Company', current_title: 'Engineer', heard_from: ['Careers page'],
-  education: [{ school: 'Example University', degree: 'Master', field: 'Computer Science', gpa: '3.8', from: 2021, to: 2023 }],
+  education: [{ school: 'Example University', degree: 'Master', field: 'Computer Science', field_as: ['Computer Engineering'], gpa: '3.8', from: 2021, to: 2023 }],
 }
 const resume = { work: [{ company: 'Example Company', title: 'Engineer', location: 'Austin', dates: 'Jan 2022 - Present', bullets: ['Built things'] }, { company: 'Sample Studio', title: 'Developer', location: 'Remote', dates: 'Jun 2019 - Dec 2021', bullets: ['Made pages'] }] }
 

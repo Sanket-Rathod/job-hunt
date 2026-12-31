@@ -246,49 +246,62 @@ async function chooseDegree(page, panel, school) {
 }
 
 /** Field of study is a searchable list. Only the same subject is chosen; if it is not listed, the box stays empty. */
-async function chooseStudy(page, panel, school) {
+export async function chooseStudy(page, panel, school) {
   const names = [school.field, ...(school.field_as ?? [])].filter(Boolean)
   const area = panel.locator('[data-automation-id^="formField-fieldOfStudy"], [data-automation-id^="formField-field-of-study"]').first()
   if (!names.length || !(await area.count())) return
   const chosen = area.locator(id('selectedItem'))
   const menu = area.locator('button[aria-haspopup="listbox"]')
   const box = area.locator('input').first()
-  if ((await chosen.count()) || ((await menu.count()) && !/select one/i.test(await menu.first().innerText()))) return
-  if (!(await menu.count()) && !(await area.locator(id('multiSelectContainer')).count())) {
+  const search = !(await menu.count())
+  if ((await chosen.count()) || (!search && !/select one/i.test(await menu.first().innerText()))) return
+  if (search && !(await area.locator(id('multiSelectContainer')).count())) {
     if (!(await box.inputValue())) await box.fill(names[0])
     return
   }
   const same = (text) => text.toLowerCase().replace(/&/g, 'and').replace(/[^a-z]+/g, ' ').trim()
   const options = page.locator('[role="option"]:not([data-automation-id="selectedItem"]):visible')
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    if (await options.count()) await page.locator('h1:visible, h2:visible, h3:visible').first().click({ timeout: 2000 }).catch(() => {})
+  }
+  // Workday chooses by itself when a search finds one thing. That is right only if it holds every word searched for.
+  const taken = async (name) => {
+    if (!search || !(await chosen.count())) return null
+    const words = same(await chosen.first().innerText()).split(' ')
+    return same(name).split(' ').every((word) => words.includes(word))
+  }
   for (const name of names) {
-    await ((await menu.count()) ? menu.first() : box).click({ timeout: 5000 })
-    const search = !(await menu.count())
+    await (search ? box : menu.first()).click({ timeout: 5000 })
     // A search typed before the list has opened is lost, and the whole list is shown instead.
-    if (search) await options.first().waitFor({ timeout: 2500 }).catch(() => {})
+    if (search) await options.first().waitFor({ timeout: 1500 }).catch(() => {})
     let index = -1
-    for (let turn = 0; turn < (search ? 2 : 1) && index < 0; turn++) {
+    let picked = null
+    for (let turn = 0; turn < (search ? 2 : 1) && index < 0 && picked === null; turn++) {
       if (search) {
         await box.fill(name)
         await box.press('Enter')
       }
       let shown = []
-      for (let wait = 0; wait < 10 && index < 0; wait++) {
+      for (let wait = 0; wait < 8 && index < 0 && picked === null; wait++) {
         await page.waitForTimeout(300)
+        picked = await taken(name)
         shown = await options.allInnerTexts()
         index = shown.findIndex((text) => same(text) === same(name))
       }
       const words = same(name).split(' ')
-      if (shown.length && shown.every((text) => words.some((word) => same(text).includes(word)))) break
+      if (shown.every((text) => words.some((word) => same(text).includes(word)))) break
     }
-    if (index >= 0) {
+    if (picked === null && index >= 0) {
       const inner = options.nth(index).locator(id('promptOption'))
       await ((await inner.count()) ? inner.first() : options.nth(index)).click({ timeout: 5000 })
       await page.waitForTimeout(500)
+      picked = true
     }
-    await page.keyboard.press('Escape')
-    if (await options.count()) await page.locator('h1:visible, h2:visible, h3:visible').first().click({ timeout: 2000 }).catch(() => {})
-    if (index >= 0) return
-    if (!(await menu.count())) await box.fill('').catch(() => {})
+    await close()
+    if (picked) return
+    if (picked === false) await chosen.first().locator(id('DELETE_charm')).click({ timeout: 2000 })
+    if (search) await box.fill('').catch(() => {})
   }
 }
 
