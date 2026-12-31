@@ -6,3 +6,7 @@ node_modules/
 *.docx
 .env*
 .DS_Store
+
+# Finished resumes, one folder per job
+/To Apply/
+/Applied/

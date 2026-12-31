@@ -35,25 +35,24 @@ Then fill in the three files in `private/`:
 - `resume.md`: your resume, in the layout shown.
 - `sources.yml`: the companies to check.
 
+Optional: save your Word resume as `private/resume.docx`. Each job then gets a copy with the same design and the most relevant points. List more of your real work in the page's Settings, and the best points are swapped in.
+
 ## Use
 
 ```bash
-npm start scan                   # find jobs
-npm start list                   # see them
-npm start run -- --practice      # fill in forms without sending anything
-npm start run                    # apply
-npm start status                 # see results
+npm start app     # Mac: puts a Job Hunt icon on the Desktop
+npm start         # any computer: opens the same page
 ```
 
-**`npm start run` sends real applications without asking first.** Do a practice run before it. Set `submit: false` in `profile.yml` to turn sending off completely.
+The page runs only on your computer. From there you can find jobs, apply, answer questions, type emailed codes, sign in, and set the times it runs each day.
 
-| Command | What it does |
-|---|---|
-| `npm start signin` | Apply on sites where you sign in |
-| `npm start questions` | Answer questions saved while you were away |
-| `npm start add <url>` | Add one job from any site |
-| `npm start skip <number>` | Remove a job from the list |
-| `npm start schedule 10:00` | Scan and apply every day (`schedule off` stops it) |
+**"Apply to all" and the automatic runs send real applications.** Set `submit: false` in `profile.yml` to turn sending off, or try `npm start run -- --practice` first.
+
+- `To Apply/` has a folder for each waiting job, with its finished resume and the job details.
+- `Applied/` has the folders of jobs that were sent.
+- Salary questions are answered from the posted range. Without one, the middle senior software salary in that company's or area's H-1B filings is used, if you built the sponsor database.
+
+`npm start help` lists all commands.
 
 ## H-1B sponsors
 
@@ -73,10 +72,10 @@ What to know about it:
 
 ## Safety
 
-- Everything personal stays in `private/` and `data/`, which Git ignores.
+- Everything personal stays in `private/`, `data/`, `To Apply/` and `Applied/`, which Git ignores.
 - It never reads, types or saves passwords.
 - It does not hide that it is automated, and it does not get around human checks. If a site shows one, or emails you a code, it stops or asks you.
-- Jobs go one at a time, with a pause between them and a daily limit.
+- Jobs go one at a time, with a pause between them. You can set a daily limit.
 - If it cannot confirm that an application arrived, it marks it for you to check and never sends it again.
 - If you set `why_questions: draft`, your resume and the job posting are sent to Claude to write "why this company" answers.
 

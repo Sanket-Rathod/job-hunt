@@ -57,7 +57,7 @@ export function known(question, profile) {
   if (/^(in )?(what|which) city( and state)? (are|do) you (currently )?(located|based|live|reside)( in)?\??( \(mandatory\))?$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
   if (/^(who|what) is your current(\/most recent| or most recent)? (company|employer)\??$/.test(q)) return text(profile.current_company)
   if (/^what is your current(\/most recent| or most recent)? (job )?title\??$/.test(q)) return text(profile.current_title)
-  if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return text(profile.salary_expectation)
+  if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return !/total|\bote\b/.test(q) || !profile.salary_expectation ? text(profile.salary_expectation) : text(`Base salary of $${Number(profile.salary_expectation).toLocaleString('en-US')}; open to discussing total compensation`)
   if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
   if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)
   if (/how did you (first )?(hear|find|learn)/.test(q)) return text(profile.heard_from)

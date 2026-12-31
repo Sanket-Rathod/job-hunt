@@ -45,15 +45,20 @@ export function parseResume(markdown) {
   return resume
 }
 
+/** Returns a function that says how well a line of the resume suits the job. */
+export function relevance(job) {
+  const wanted = techIn(`${job.title}\n${job.description ?? ''}`)
+  const long = (text) => text.toLowerCase().match(/[a-z]{5,}/g) ?? []
+  const words = new Set(long(`${job.title} ${job.description ?? ''}`))
+  return (text) => wanted.filter((term) => hasTerm(text, term)).length * 3 + new Set(long(text).filter((word) => words.has(word))).size * 0.4
+}
+
 /**
  * Tailor by choosing and ordering, never by rewriting.
  * Every sentence in the result is copied from resume.md, so nothing can be invented.
  */
 export function tailor(resume, job, { maxBullets = 7 } = {}) {
-  const wanted = techIn(`${job.title}\n${job.description ?? ''}`)
-  const words = new Set((`${job.title} ${job.description ?? ''}`.toLowerCase().match(/[a-z]{5,}/g) ?? []))
-  const value = (text) =>
-    wanted.filter((term) => hasTerm(text, term)).length * 3 + new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? []).filter((word) => words.has(word))).size * 0.4
+  const value = relevance(job)
   const ranked = (items) => items.map((item, index) => ({ item, index, score: value(item) })).sort((a, b) => b.score - a.score || a.index - b.index).map((row) => row.item)
   return {
     ...resume,

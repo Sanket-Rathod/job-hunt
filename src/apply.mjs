@@ -56,7 +56,7 @@ export async function submitOnce(page, button, context) {
     if (CONFIRMED.test(await bodyText(page)) || /\/(confirmation|thanks|thank-you)\b/.test(page.url())) return { status: 'applied', submittedAt: new Date().toISOString() }
     if (!codeEntered) {
       const entered = await enterCode(page, button, context)
-      if (entered === false) return { status: 'needs-code', note: 'The site emailed you a code. Run "npm start run" when you can type it in.' }
+      if (entered === false) return { status: 'needs-code', note: 'The site emailed you a code. Apply again from the Job Hunt page to type it in.' }
       if (entered) {
         codeEntered = true
         end = Date.now() + (context.confirmMs ?? 25000)
@@ -65,7 +65,7 @@ export async function submitOnce(page, button, context) {
     }
     if (!toldAboutCheck && (await challenged(page))) {
       toldAboutCheck = true
-      if (!(await context.human('The site wants to check you are human. Complete it in the browser window, submit if needed, then press Enter.'))) return { status: 'unconfirmed', note: 'Stopped at a human check after Submit.' }
+      if (!(await context.human('The site wants to check you are human. Complete it in the browser window, submit if needed, then continue here.'))) return { status: 'unconfirmed', note: 'Stopped at a human check after Submit.' }
       end = Date.now() + 25000
     }
   }
@@ -94,7 +94,7 @@ async function applyForm(page, job, context) {
   // A company page can hold other forms, such as a newsletter. A real application has both of these.
   const real = result.answers.some((row) => row.from === 'tailored resume') && result.answers.some((row) => row.value === context.profile.email)
   if (!real) return { status: 'failed', ...result, note: 'This does not look like the application form, so nothing was sent.' }
-  if (result.missing.length && (await context.human(`Please finish these in the browser window, but do not submit:\n  - ${result.missing.join('\n  - ')}\nThen press Enter.`))) {
+  if (result.missing.length && (await context.human(`Please finish these in the browser window, but do not submit:\n  - ${result.missing.join('\n  - ')}\nThen continue here.`))) {
     result = { ...result, missing: (await page.evaluate(readPage)).filter((field) => field.required && !field.value).map((field) => field.question) }
   }
   if (result.missing.length) return { status: 'needs-answer', ...result }
@@ -108,7 +108,7 @@ async function assist(page, job, context) {
   await page.goto(job.applyUrl, { waitUntil: 'domcontentloaded', timeout: 45000 })
   context.say(`  Sign in and open the application form. Your tailored resume: ${context.resumePath}`)
   for (;;) {
-    const choice = await context.menu('Press Enter to fill in the page you are on, type d when you have submitted it, or s to stop: ')
+    const choice = await context.menu('Sign in and open the form in the browser window.')
     if (choice === 'd') return { status: 'applied', submittedAt: new Date().toISOString(), note: 'You submitted this one.' }
     if (choice === 's' || choice === null) return { status: 'waiting', note: 'Not finished.' }
     // The form may have opened in a new tab or inside a frame.

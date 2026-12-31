@@ -1,0 +1,184 @@
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { memoryKey } from './answers.mjs'
+import { jobFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
+import { currentTimes, schedule } from './schedule.mjs'
+import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
+
+export const PORT = Number(process.env.JOB_HUNT_PORT ?? 4573)
+const NOTES = () => at('private', 'work-points.md')
+const openPage = (address) => execFile(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [address], () => {})
+
+/** One piece of work at a time, with its messages and the question it is waiting on. */
+class Worker {
+  busy = null
+  lines = []
+  prompt = null
+  stopping = false
+  say = (text) => {
+    this.lines.push(...String(text).split('\n').filter((line) => line.trim()))
+    this.lines = this.lines.slice(-200)
+  }
+  wait(prompt) {
+    return new Promise((done) => (this.prompt = { id: Math.random().toString(36).slice(2), ...prompt, done }))
+  }
+  answer(id, value) {
+    if (this.prompt?.id !== id) return false
+    const { done } = this.prompt
+    this.prompt = null
+    done(value)
+    return true
+  }
+  stop() {
+    this.stopping = true
+    if (this.prompt) this.answer(this.prompt.id, null)
+  }
+  io() {
+    return {
+      say: this.say,
+      stopped: () => this.stopping,
+      ask: ({ question, options, multiple, essay, job }) => this.wait({ kind: 'question', title: `${job.company} asks`, message: question, options, multiple, essay }),
+      human: async (message, job) => Boolean(await this.wait({ kind: 'done', title: job.company, message })),
+      code: async (job) => (await this.wait({ kind: 'code', title: job.company, message: 'Check your email for a code from this company and type it here.' })) ?? '',
+      menu: async (message, job) => (await this.wait({ kind: 'assist', title: `${job.company} - ${job.title}`, message })) ?? 's',
+    }
+  }
+  start(name, work) {
+    if (this.busy) throw new Error('Something is already running. Wait for it to finish, or press Stop.')
+    Object.assign(this, { busy: name, lines: [], stopping: false })
+    work().catch((error) => this.say(`Problem: ${error.message}`)).finally(() => Object.assign(this, { busy: null, prompt: null }))
+  }
+}
+
+const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score, wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), folder: existsSync(jobFolder(job)) })
+
+/** The same question from several companies is shown once. */
+function openQuestions(jobs) {
+  const groups = new Map()
+  for (const row of readJson(at('data', 'questions.json'), [])) {
+    const job = jobs.all[row.jobId]
+    if (!job) continue
+    const key = row.essay ? `${row.jobId}:${row.question}` : `${memoryKey(row.question, job)}:${(row.options ?? []).join('|')}`
+    const group = groups.get(key) ?? { key, question: row.question, options: row.options, multiple: row.multiple, essay: row.essay, companies: [] }
+    group.companies.push(job.company)
+    groups.set(key, group)
+  }
+  return [...groups.values()].map((group) => ({ ...group, companies: [...new Set(group.companies)] })).sort((a, b) => b.companies.length - a.companies.length)
+}
+
+function answerQuestion({ key, value, everywhere }) {
+  const jobs = new Jobs()
+  const group = openQuestions(jobs).find((row) => row.key === key)
+  if (!group) throw new Error('That question was already answered.')
+  const values = [value].flat()
+  if (!values.length || values.some((one) => typeof one !== 'string' || !one.trim() || (group.options?.length && !group.options.includes(one)))) throw new Error('Choose or type an answer first.')
+  const memory = openMemory(load().resumeText)
+  const pending = readJson(at('data', 'questions.json'), [])
+  const left = pending.filter((row) => {
+    const job = jobs.all[row.jobId]
+    if (!job) return false
+    const mine = row.essay ? `${row.jobId}:${row.question}` : `${memoryKey(row.question, job)}:${(row.options ?? []).join('|')}`
+    if (mine !== key) return true
+    memory.set(row.question, job, value, everywhere !== false && !row.essay)
+    return false
+  })
+  writeJson(at('data', 'questions.json'), left)
+  for (const job of jobs.list('needs-answer')) if (!left.some((row) => row.jobId === job.id)) jobs.set(job.id, { status: 'new', missing: [] })
+}
+
+const actions = (worker) => ({
+  search: () => worker.start('Looking for new jobs', async () => {
+    const unlock = lock()
+    try {
+      await scan(worker.say)
+    } finally {
+      unlock()
+    }
+  }),
+  apply: ({ id }) => {
+    const signin = id && needsAccount(new Jobs().all[id] ?? {})
+    worker.start('Applying', async () => {
+      retryable(new Jobs())
+      await run([], { io: worker.io(), jobId: id, accounts: signin })
+      worker.say('Finished.')
+    })
+  },
+  stop: () => worker.stop(),
+  reply: ({ id, value, shared }) => worker.answer(id, value === null || typeof value === 'boolean' || worker.prompt?.kind !== 'question' ? value : { value, shared: shared !== false && !worker.prompt.essay }),
+  answer: answerQuestion,
+  skip: ({ id }) => {
+    const jobs = new Jobs()
+    if (!jobs.all[id]) throw new Error('That job is gone.')
+    jobs.set(id, { status: 'skipped', note: 'Skipped by you.' })
+    writeJson(at('data', 'questions.json'), readJson(at('data', 'questions.json'), []).filter((row) => row.jobId !== id))
+  },
+  points: ({ text }) => writeFileSync(NOTES(), String(text).slice(0, 200000), { mode: 0o600 }),
+  schedule: ({ times }) => schedule(String(times).trim() ? [times] : ['off'], () => {}),
+  folder: ({ id }) => {
+    const job = id && new Jobs().all[id]
+    const path = job ? jobFolder(job) : at('To Apply')
+    if (existsSync(path)) openPage(path)
+  },
+})
+
+export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
+  const worker = new Worker()
+  const doing = actions(worker)
+  let seen = Date.now()
+  const server = createServer(async (request, response) => {
+    const send = (status, body, type = 'application/json') => response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" }).end(type === 'application/json' ? JSON.stringify(body) : body)
+    // Only this computer's own page may talk to it, not a website open in another tab.
+    const own = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]
+    if (!own.includes(request.headers.host)) return send(403, { error: 'Not allowed.' })
+    seen = Date.now()
+    try {
+      if (request.method === 'GET') {
+        if (request.url === '/') return send(200, readFileSync(join(ROOT, 'web', 'index.html')), 'text/html')
+        if (request.url === '/page.js') return send(200, readFileSync(join(ROOT, 'web', 'page.js')), 'text/javascript')
+        if (request.url === '/api/state') {
+          const jobs = new Jobs()
+          const { done, ...prompt } = worker.prompt ?? {}
+          return send(200, {
+            busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(),
+            waiting: queue(jobs).map(view), help: jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked', 'unconfirmed', 'failed').map(view),
+            applied: jobs.list('applied').map(view).sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt))),
+          })
+        }
+        if (request.url === '/api/points') return send(200, { text: existsSync(NOTES()) ? readFileSync(NOTES(), 'utf8') : '' })
+        return send(404, { error: 'Not found.' })
+      }
+      if (request.method !== 'POST' || !own.some((host) => request.headers.origin === `http://${host}`) || !/^application\/json/.test(request.headers['content-type'] ?? '')) return send(403, { error: 'Not allowed.' })
+      const action = Object.hasOwn(doing, request.url.slice(5)) && request.url.startsWith('/api/') ? doing[request.url.slice(5)] : null
+      if (!action) return send(404, { error: 'Not found.' })
+      let body = ''
+      for await (const part of request) if ((body += part).length > 1e6) return send(413, { error: 'Too long.' })
+      await action(JSON.parse(body || '{}'))
+      send(200, { ok: true })
+    } catch (error) {
+      send(400, { error: error.message })
+    }
+  })
+  // Close by itself when the page has been shut for a while.
+  const timer = setInterval(() => {
+    if (!worker.busy && Date.now() - seen > idleMs) {
+      clearInterval(timer)
+      server.close()
+      server.closeAllConnections()
+    }
+  }, 60000)
+  timer.unref()
+  return new Promise((done, fail) => server.once('error', fail).listen(port, '127.0.0.1', () => done({ server, worker })))
+}
+
+export async function open({ quiet = false } = {}) {
+  const address = `http://127.0.0.1:${PORT}/`
+  try {
+    await serve()
+    console.log(`Job Hunt is open at ${address}`)
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error
+  }
+  if (!quiet) openPage(address)
+}
