@@ -69,7 +69,7 @@ export function readPage() {
       continue
     }
     if (el.type === 'file') {
-      const question = clean(`${el.id} ${el.name} ${words(heading(block))} ${byIds(el.closest('[role="group"]')?.getAttribute('aria-labelledby'))}`)
+      const question = clean(`${el.id} ${el.name} ${words(heading(block))} ${byIds(el.getAttribute('aria-labelledby'))} ${byIds(el.closest('[role="group"]')?.getAttribute('aria-labelledby'))}`)
       const near = clean((el.closest('[role="group"]') ?? block ?? el.parentElement)?.innerText)
       add(el, { type: 'file', question, required: needed(el, block, question), value: el.files?.[0]?.name || near.match(/\S+\.(pdf|docx?)/i)?.[0] || '' })
       continue

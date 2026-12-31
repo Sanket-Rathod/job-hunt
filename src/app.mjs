@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
+import { OWN_BROWSER } from './apply.mjs'
 import { hunt, moveToApplied, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, settleQuestions } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { skillsAsked } from './match.mjs'
@@ -92,7 +93,7 @@ class Worker {
   }
 }
 
-const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score || null, matched: job.matched ?? [], gaps: job.matched && job.description ? skillsAsked(job).filter((term) => !job.matched.includes(term)) : [], wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), own: job.ats === 'google', folder: Boolean(resumeFolder(job)) })
+const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score || null, matched: job.matched ?? [], gaps: job.matched && job.description ? skillsAsked(job).filter((term) => !job.matched.includes(term)) : [], wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), own: OWN_BROWSER.includes(job.ats), folder: Boolean(resumeFolder(job)) })
 
 /** The same question from several companies is shown once. */
 function openQuestions(jobs) {
@@ -161,10 +162,10 @@ const actions = (worker) => ({
       worker.say('Finished.')
     })
   },
-  // Google wants your own account, so the job opens in your everyday browser, next to the resume to attach.
+  // The job opens in your everyday browser, next to the resume to attach.
   own: ({ id }) => {
     const job = new Jobs().all[id]
-    if (job?.ats !== 'google' || !/^https:\/\/www\.google\.com\//.test(job.applyUrl)) throw new Error('This job is not applied to in your own browser.')
+    if (!OWN_BROWSER.includes(job?.ats) || !/^https:\/\//.test(job.applyUrl)) throw new Error('This job is not applied to in your own browser.')
     const path = resumeFolder(job)
     if (path) openPage(path)
     openPage(job.applyUrl)
@@ -172,7 +173,7 @@ const actions = (worker) => ({
   sent: ({ id }) => {
     const jobs = new Jobs()
     const job = jobs.all[id]
-    if (job?.ats !== 'google' || !['new', 'failed'].includes(job.status)) throw new Error('That job cannot be marked as sent.')
+    if (!OWN_BROWSER.includes(job?.ats) || !['new', 'failed'].includes(job.status)) throw new Error('That job cannot be marked as sent.')
     jobs.set(id, { status: 'applied', submittedAt: new Date().toISOString(), note: 'You submitted this one.' })
     moveToApplied(job)
   },

@@ -2,6 +2,9 @@
 #   https://job-boards.greenhouse.io/BOARD
 #   https://jobs.ashbyhq.com/BOARD
 #   https://jobs.lever.co/BOARD
+#   https://apply.workable.com/BOARD
+#   https://ats.rippling.com/BOARD/jobs
+#   https://BOARD.recruitee.com
 #   https://COMPANY.wd12.myworkdayjobs.com/SITE   (needs you to sign in when applying)
 sources:
   - { type: greenhouse, board: gitlab, company: GitLab }

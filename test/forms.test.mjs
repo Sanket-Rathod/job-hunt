@@ -72,6 +72,13 @@ test('Greenhouse layout: menus, checkboxes and follow-up questions', async () =>
   assert.equal(asked.length, 2)
 })
 
+test('Workable layout: finds the resume box by its label', async () => {
+  const { result, asked, sent } = await go('workable', { ats: 'workable' })
+  assert.equal(result.status, 'applied', JSON.stringify(result))
+  assert.deepEqual(sent[0].data, { first: 'Alex', last: 'Example', cover: '', file: 'alex-resume.pdf' })
+  assert.equal(asked.length, 0)
+})
+
 test('Lever layout: text answers, radio buttons, optional survey left alone', async () => {
   const { result, asked, sent } = await go('lever')
   assert.equal(result.status, 'applied', JSON.stringify(result))
