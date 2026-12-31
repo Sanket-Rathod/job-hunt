@@ -2,6 +2,8 @@
 
 Finds jobs that fit you, tailors your resume, and applies, one job at a time. It runs on your own computer.
 
+**[See the site and try the demo](https://sanket-rathod.github.io/job-hunt/)**
+
 If you need visa sponsorship, it can also check every company against the official US H-1B filings and estimate the wage level of a job's pay.
 
 ## What it does
