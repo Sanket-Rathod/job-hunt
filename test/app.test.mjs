@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test'
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
-const { makeResume, sameCompany, sameRole } = await import('../src/cli.mjs')
+const { makeResume, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
@@ -96,6 +96,17 @@ test('each job gets a resume folder, whatever its name contains', async () => {
   const { path } = await makeResume({ company: 'A/B: Co', title: '../../Engineer', location: '', url: '' }, { name: 'Alex Example' }, resumeText)
   assert.ok(path.startsWith(join(home, 'To Apply')) && existsSync(path))
   assert.match(path, /Alex_Example_Resume\.docx$/)
+})
+
+test('a sent job still opens its resume folder', async () => {
+  const job = { company: 'Sent Co', title: 'Engineer', location: '', url: '' }
+  assert.equal(resumeFolder(job), undefined)
+  await makeResume(job, { name: 'Alex Example' }, resumeText)
+  const before = resumeFolder(job)
+  assert.ok(before.startsWith(join(home, 'To Apply')))
+  mkdirSync(join(home, 'Applied'), { recursive: true })
+  renameSync(before, before.replace('To Apply', 'Applied'))
+  assert.ok(resumeFolder(job).startsWith(join(home, 'Applied')))
 })
 
 test('several run times are accepted and bad ones are refused', () => {

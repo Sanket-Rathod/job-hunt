@@ -90,7 +90,7 @@ const tabs = {
     name: () => `Need you (${state.help.length})`,
     draw: () => (state.help.length ? state.help.map((job) => jobCard({ ...job, note: job.note || HELP[job.status] }, [['needs-code', 'needs-signin', 'blocked'].includes(job.status) && button('Try again', () => call('apply', { id: job.id }), true), folder(job), button('Remove', () => call('skip', { id: job.id }))])) : [nothing('Nothing needs you.')]),
   },
-  applied: { name: () => `Applied (${state.applied.length})`, draw: () => (state.applied.length ? state.applied.map((job) => jobCard(job, [])) : [nothing('Nothing sent yet.')]) },
+  applied: { name: () => `Applied (${state.applied.length})`, draw: () => (state.applied.length ? state.applied.map((job) => jobCard(job, [folder(job)])) : [nothing('Nothing sent yet.')]) },
   settings: {
     name: () => 'Settings',
     draw: () => {
