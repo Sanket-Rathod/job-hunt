@@ -90,14 +90,15 @@ test('questions the details can answer are not asked again', async () => {
   writeJson(questionsFile, saved[1])
 })
 
-test('only a Google job can be marked as sent by hand', async () => {
+test('only a job applied to in your own browser can be marked as sent by hand', async () => {
   const file = join(home, 'data', 'jobs.json')
   const before = readFileSync(file, 'utf8')
-  writeFileSync(file, JSON.stringify({ g: { id: 'g', ats: 'google', company: 'Google', title: 'Engineer', status: 'new' }, h: { id: 'h', ats: 'ashby', company: 'Acme', title: 'Engineer', status: 'new' } }))
+  writeFileSync(file, JSON.stringify({ g: { id: 'g', ats: 'google', company: 'Google', title: 'Engineer', status: 'new' }, r: { id: 'r', ats: 'rippling', company: 'Beta', title: 'Engineer', status: 'new' }, h: { id: 'h', ats: 'ashby', company: 'Acme', title: 'Engineer', status: 'new' } }))
   assert.equal((await post('/api/sent', { id: 'h' })).status, 400)
   assert.equal((await post('/api/own', { id: 'h' })).status, 400)
   assert.equal((await post('/api/sent', { id: 'g' })).status, 200)
-  assert.equal(read('jobs.json').g.status, 'applied')
+  assert.equal((await post('/api/sent', { id: 'r' })).status, 200)
+  assert.deepEqual([read('jobs.json').g.status, read('jobs.json').r.status], ['applied', 'applied'])
   writeFileSync(file, before)
 })
 

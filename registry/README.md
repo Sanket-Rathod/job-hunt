@@ -5,5 +5,5 @@
 by Santiago Fernández de Valderrama and contributors, licensed under CC BY 4.0 (see `LICENSE`
 and `THIRD_PARTY_NOTICES.md`).
 
-Changes: only Greenhouse, Ashby, Lever and Workday boards were kept, reduced to three columns.
+Changes: only Greenhouse, Ashby, Lever, Workday, Workable, Rippling and Recruitee boards were kept, reduced to three columns.
 This project is not affiliated with or endorsed by career-ops.

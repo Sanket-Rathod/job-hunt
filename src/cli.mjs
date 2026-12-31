@@ -26,7 +26,7 @@ const HELP = `job-hunt
   npm start add <url>       add one job by its web address
   npm start skip <number>   remove a job from the list
   npm start run             apply, one job at a time (skips sites that need an account)
-  npm start signin          same, for sites where you sign in: Workday, Amazon, Google, Netflix, iCIMS
+  npm start signin          same, for sites where you sign in: Workday, Amazon, Netflix, iCIMS
   npm start workday         read one Workday company; runs by itself when limits.workday_seconds is set
   npm start daily           scan and apply without waiting for you
   npm start schedule 8:00 12:30 17:00   do that every day at these times ("schedule off" stops it)

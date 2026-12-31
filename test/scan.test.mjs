@@ -8,7 +8,7 @@ const home = mkdtempSync(join(tmpdir(), 'job-hunt-'))
 process.env.JOB_HUNT_HOME = home
 const { nextPace, oneWorkday, scan, startPace, workdayMinute } = await import('../src/cli.mjs')
 const { lock } = await import('../src/store.mjs')
-const { pace, workdayServers } = await import('../src/sources.mjs')
+const { pace, readBoard, workdayServers } = await import('../src/sources.mjs')
 
 test('Workday is read gently and left alone when it asks for fewer visits', async () => {
   for (const folder of ['private', 'data']) mkdirSync(join(home, folder))
@@ -126,6 +126,38 @@ test('the Workday pace follows the answers', () => {
   for (let turn = 0; turn < 9; turn++) pace = nextPace(pace, 'refused')
   assert.equal(pace.seconds, 300)
   assert.equal(nextPace(pace, 'failed').good, 0)
+})
+
+test('Workable, Recruitee and Rippling are read with few, slow visits', async () => {
+  const visits = []
+  const real = globalThis.fetch
+  pace.smallMs = 300
+  const rows = Array.from({ length: 12 }, (_, n) => ({ uuid: `u${n}`, name: n ? 'Software Engineer' : 'Nurse' }))
+  globalThis.fetch = async (url) => {
+    visits.push({ url, at: Date.now() })
+    if (url.includes('workable')) return Response.json({ jobs: [{ title: 'Software Engineer', shortcode: 'AB1', published_on: '2026-12-30', url: 'https://apply.workable.com/j/AB1', application_url: 'https://apply.workable.com/j/AB1/apply', telecommuting: true, locations: [{ city: 'Austin', region: 'Texas', country: 'United States' }], description: '<p>Java</p>' }] })
+    if (url.includes('recruitee')) return Response.json({ offers: [{ id: 7, title: 'Software Engineer', published_at: '2026-12-30 08:41:59 UTC', careers_url: 'https://two.recruitee.com/o/x', careers_apply_url: 'https://two.recruitee.com/o/x/c/new', location: 'Austin, Texas, United States', description: 'A', requirements: 'B' }] })
+    const id = url.split('/jobs/')[1]
+    return Response.json(id ? { uuid: id, name: 'Software Engineer', workLocations: ['CA', 'New York, NY'], createdOn: '2026-12-30T10:00:00-08:00', url: `https://ats.rippling.com/three/jobs/${id}`, description: { role: '<p>Go</p>' } } : [...rows, rows[1]])
+  }
+  const options = { wanted: (title) => /engineer/i.test(title), known: (id) => id === 'rippling:three:u1' }
+  try {
+    const [first] = await readBoard({ type: 'workable', board: 'one', company: 'One' }, options)
+    assert.deepEqual([first.id, first.location, first.postedAt], ['workable:one:AB1', 'Austin, Texas, United States; Remote', '2026-12-30'])
+    const [second] = await readBoard({ type: 'recruitee', board: 'two' }, options)
+    assert.deepEqual([second.id, second.postedAt, second.description], ['recruitee:two:7', '2026-12-30T08:41:59.000Z', 'A\nB'])
+    await readBoard({ type: 'recruitee', board: 'other' }, options)
+    assert.ok(visits[2].at - visits[1].at >= 290, 'companies on Recruitee share one pace')
+    const third = await readBoard({ type: 'rippling', board: 'three' }, options)
+    // One visit for the list, and one for each of the first eight new jobs with a fitting title.
+    assert.equal(visits.length, 3 + 1 + 8)
+    assert.equal(third[0].id, 'rippling:three:u2')
+    assert.equal(third[0].location, 'CA, US; New York, NY')
+    assert.equal(third[0].applyUrl, 'https://ats.rippling.com/three/jobs/u2/apply')
+    assert.ok(visits.slice(4).every((visit, index) => visit.at - visits[index + 3].at >= 290))
+  } finally {
+    globalThis.fetch = real
+  }
 })
 
 test('companies on the same Workday servers are recognised', () => {

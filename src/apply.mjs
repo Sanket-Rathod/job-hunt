@@ -138,7 +138,9 @@ async function assist(page, job, context) {
   }
 }
 
-export const HANDS_ON = ['amazon', 'google', 'netflix', 'other']
+/** Google wants your own account. Rippling and Recruitee check that you are human. You apply to these in your everyday browser. */
+export const OWN_BROWSER = ['google', 'rippling', 'recruitee']
+export const HANDS_ON = [...OWN_BROWSER, 'amazon', 'netflix', 'other']
 
 export async function applyTo(browser, job, context) {
   // Chrome opens with an empty tab. Use it instead of leaving it there.

@@ -8,7 +8,7 @@ If you need visa sponsorship, it can also check every company against the offici
 
 ## What it does
 
-1. **Scans** company job boards on Greenhouse, Ashby, Lever and Workday, plus Amazon, Google and Netflix.
+1. **Scans** company job boards on Greenhouse, Ashby, Lever, Workday, Workable, Rippling and Recruitee, plus Amazon, Google and Netflix.
 2. **Filters** by title, place, pay, age, experience, skills and sponsorship.
 3. **Tailors** your resume by choosing and ordering your own lines. It never writes new claims.
 4. **Applies.** It fills in the form, checks it, submits once, and waits for the confirmation.
@@ -17,9 +17,10 @@ If you need visa sponsorship, it can also check every company against the offici
 
 | Site | How it applies |
 |---|---|
-| Greenhouse, Ashby, Lever | By itself |
+| Greenhouse, Ashby, Lever, Workable | By itself |
 | Workday | By itself, after you save one password in Settings (Mac). Otherwise you sign in and it does the rest |
-| Amazon, Google, Netflix, iCIMS, others | You sign in, move between pages and submit. It fills in each page |
+| Google, Rippling, Recruitee | Opens in your own browser next to the tailored resume. You apply, then press "I sent it" |
+| Amazon, Netflix, iCIMS, others | You sign in, move between pages and submit. It fills in each page |
 
 ## Set up
 

@@ -22,12 +22,21 @@ export class SlowDown extends Error {}
 export const workdayServers = (url) => new URL(url).host.match(/\.(wd\d+\.myworkday(jobs|site)\.com)$/)?.[1] ?? null
 
 /** The shortest time between two requests to the same site. */
-export const pace = { workdayMs: 3000, siteMs: 2000 }
+export const pace = { workdayMs: 3000, siteMs: 2000, smallMs: 5000 }
 const last = new Map()
 
+/** Which site a request counts for, and how long to wait between two of them. */
+function visitTo(url) {
+  const { host } = new URL(url)
+  if (workdayServers(url)) return ['workday', pace.workdayMs]
+  // Every Recruitee company has its own address on the same servers.
+  if (host.endsWith('.recruitee.com')) return ['recruitee', pace.smallMs]
+  return [host, ['apply.workable.com', 'api.rippling.com'].includes(host) ? pace.smallMs : pace.siteMs]
+}
+
 async function json(url, body) {
-  const site = workdayServers(url) ? 'workday' : new URL(url).host
-  await sleep(Math.max(0, (last.get(site) ?? 0) + (site === 'workday' ? pace.workdayMs : pace.siteMs) - Date.now()))
+  const [site, wait] = visitTo(url)
+  await sleep(Math.max(0, (last.get(site) ?? 0) + wait - Date.now()))
   last.set(site, Date.now())
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
@@ -83,6 +92,50 @@ const lever = (board, row, company) => ({
   description: [row.descriptionPlain, ...(row.lists ?? []).map((list) => `${list.text}\n${toText(list.content)}`), row.additionalPlain].filter(Boolean).join('\n'),
 })
 
+const workable = (board, row, company) => ({
+  id: `workable:${board}:${row.shortcode}`,
+  ats: 'workable',
+  company: company || board,
+  title: row.title,
+  location: [
+    ...(row.locations?.length ? row.locations.map((place) => [place.city, place.region, place.country]) : [[row.city, row.state, row.country]]).map((parts) => parts.filter(Boolean).join(', ')),
+    row.telecommuting && 'Remote',
+  ].filter(Boolean).join('; '),
+  postedAt: row.published_on ?? row.created_at ?? null,
+  url: row.url,
+  applyUrl: row.application_url,
+  description: toText(row.description),
+})
+
+const recruitee = (board, row, company) => ({
+  id: `recruitee:${board}:${row.id}`,
+  ats: 'recruitee',
+  company: company || row.company_name || board,
+  title: row.title,
+  location: [...(row.locations?.length ? row.locations.map((place) => [place.city, place.state, place.country].filter(Boolean).join(', ')) : [row.location]), row.remote && 'Remote'].filter(Boolean).join('; '),
+  postedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
+  url: row.careers_url,
+  applyUrl: row.careers_apply_url,
+  salary: row.salary?.max ? `$${row.salary.min} - $${row.salary.max}` : '',
+  description: toText([row.description, row.requirements].filter(Boolean).join('<br>')),
+})
+
+const US_STATES = /^(A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])$/
+const rippling = (board, row, company) => ({
+  id: `rippling:${board}:${row.uuid}`,
+  ats: 'rippling',
+  company: company || board,
+  title: row.name,
+  // A state can stand alone here, as in "CA", which would be too unclear to judge later.
+  location: (row.workLocations ?? []).map((place) => (US_STATES.test(place) ? `${place}, US` : place)).join('; '),
+  postedAt: row.createdOn ?? null,
+  url: row.url,
+  applyUrl: `${row.url}/apply`,
+  description: toText([row.description?.role, row.description?.company].filter(Boolean).join('<br>')),
+})
+// Rippling needs one more visit for each job, so a big backlog is spread over several searches.
+const RIPPLING_JOBS = 8
+
 const workdayParts = (site) => {
   const url = new URL(site)
   const parts = url.pathname.split('/').filter((part) => part && !/^[a-z]{2}-[A-Z]{2}$/.test(part))
@@ -111,6 +164,17 @@ export async function readBoard(source, { titles = [], maxAge = Infinity, wanted
   if (type === 'greenhouse') return (await json(`https://boards-api.greenhouse.io/v1/boards/${board}/jobs?content=true`)).jobs.map((row) => greenhouse(board, row, company))
   if (type === 'ashby') return (await json(`https://api.ashbyhq.com/posting-api/job-board/${board}?includeCompensation=true`)).jobs.filter((row) => row.isListed !== false).map((row) => ashby(board, row, company))
   if (type === 'lever') return (await json(`https://api.lever.co/v0/postings/${board}?mode=json`)).map((row) => lever(board, row, company))
+  if (type === 'workable') return (await json(`https://apply.workable.com/api/v1/widget/accounts/${board}?details=true`)).jobs.map((row) => workable(board, row, company))
+  if (type === 'recruitee') return (await json(`https://${board}.recruitee.com/api/offers/`)).offers.map((row) => recruitee(board, row, company))
+  if (type === 'rippling') {
+    const list = `https://api.rippling.com/platform/api/ats/v1/board/${board}/jobs`
+    // A job is listed once for each of its places.
+    const rows = new Map((await json(list)).map((row) => [row.uuid, row]))
+    const fresh = [...rows.values()].filter((row) => wanted(row.name) && !known(`rippling:${board}:${row.uuid}`)).slice(0, RIPPLING_JOBS)
+    const jobs = []
+    for (const row of fresh) jobs.push(rippling(board, await json(`${list}/${row.uuid}`), company))
+    return jobs
+  }
   if (type === 'workday') {
     const place = workdayParts(source.url)
     const found = new Map()

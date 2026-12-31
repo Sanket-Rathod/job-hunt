@@ -33,6 +33,12 @@ combo($('#country'),['Canada +1','United States Minor Outlying Islands +1','Unit
 $('#q1').onchosen=o=>{if(o==='Yes')$('#extra').innerHTML='<div class="field-wrapper"><label for="w">Which visa do you hold?*</label><input id="w" aria-required="true"></div>'}
 $('#go').onclick=()=>send({first:$('#first_name').value,last:$('#last_name').value,country:$('#country').dataset.v,phone:$('#phone').value,sponsor:$('#q1').dataset.v,which:$('#w')?.value,skills:$$('[name="k[]"]').filter(x=>x.checked).map(x=>x.labels[0].innerText),gender:$('#gender').dataset.v,file:$('#resume').files[0]?.name})`)}`
 
+const workableText = (id, label) => `<label><span><span><strong>*</strong></span><span id="${id}_label"><strong>${label}</strong></span></span><div><input id="${id}" name="${id}" aria-labelledby="${id}_label" aria-required="true" required></div></label>`
+const workable = `<form onsubmit="return false">${workableText('firstname', 'First name')}${workableText('lastname', 'Last name')}${workableText('email', 'Email')}
+<div><span><strong>*</strong><span id="x1_label"><strong>Resume</strong></span></span><div><label tabindex="0" role="button" for="input_files_input_x1" id="description_x1">Choose file</label><input data-ui="resume" tabindex="-1" id="input_files_input_x1" type="file" aria-labelledby="x1_label description_x1" required></div></div>
+<label><span id="cover_label">Cover letter</span> (Optional)<textarea id="cover_letter" aria-labelledby="cover_label"></textarea></label>
+<button id="go">Submit application</button></form>${script("$('#go').onclick=()=>send({first:$('#firstname').value,last:$('#lastname').value,cover:$('#cover_letter').value,file:$('[type=file]').files[0]?.name})")}`
+
 const leverText = (name, label) => `<li class="application-question"><div class="application-label"><div>${label}<span>✱</span></div></div><div class="application-field"><input name="${name}" required></div></li>`
 const leverRadio = (name, label, options, required) => `<li class="application-question"><div class="application-label">${label}${required ? '✱' : ''}</div><div class="application-field"><ul>${options.map((option) => `<li><label><input type="radio" name="${name}" value="${option}" ${required ? 'required' : ''}><span>${option}</span></label></li>`).join('')}</ul></div></li>`
 const lever = `<form onsubmit="return false"><ul><li class="application-question"><label><div class="application-label">Resume/CV ✱</div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
@@ -95,6 +101,7 @@ export const pages = {
   ashby: ashby(true),
   silent: ashby(false),
   greenhouse,
+  workable,
   lever,
   workday,
   challenge: '<h1>Please verify you are a human</h1>',
