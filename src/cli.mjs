@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
-import { Memory } from './answers.mjs'
+import { known, Memory, pick } from './answers.mjs'
 import { draftWhy } from './draft.mjs'
 import { hasLogin, openLogin } from './login.mjs'
 import { notify, schedule } from './schedule.mjs'
@@ -199,6 +199,23 @@ export function openMemory(resumeText) {
   return new Memory(readJson(path, {}), (data) => writeJson(path, data), parseResume(resumeText).work.map((entry) => entry.company))
 }
 
+/** Drop waiting questions that a saved answer or your details can answer by now. Jobs with none left can be filled in again. */
+export function settleQuestions(jobs, profile, memory) {
+  const pending = readJson(at('data', 'questions.json'), [])
+  const left = pending.filter((row) => {
+    const job = jobs.all[row.jobId]
+    if (!job) return false
+    if (memory.get(row.question, job) !== undefined) return false
+    const answer = row.essay ? null : known(row.question, profile)
+    // Of a very long list only the first part was seen, so the answer may well be in the rest.
+    return !(answer && (!row.options?.length || row.options.length >= 100 || pick(row.options, answer)))
+  })
+  if (left.length === pending.length) return
+  writeJson(at('data', 'questions.json'), left)
+  const touched = new Set(pending.map((row) => row.jobId))
+  for (const job of jobs.list('needs-answer')) if (touched.has(job.id) && !left.some((row) => row.jobId === job.id)) jobs.set(job.id, { status: 'new', missing: [] })
+}
+
 const folderName = (job) => `${job.company} - ${job.title}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110).replace(/[. ]+$/, '')
 export const jobFolder = (job, parent = 'To Apply') => at(parent, folderName(job))
 /** Where the resume is now: it moves to "Applied" once the job is sent. */
@@ -294,6 +311,7 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
     const memory = openMemory(resumeText)
     const resume = parseResume(resumeText)
     if (!resume.work.length) throw new Error('private/resume.md has no work experience. See templates/resume.md for the layout.')
+    settleQuestions(jobs, profile, memory)
     const pending = readJson(at('data', 'questions.json'), [])
     const waiting = queue(jobs)
     const only = option(args, 'only')

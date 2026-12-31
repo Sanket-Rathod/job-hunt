@@ -75,6 +75,21 @@ test('the page passes questions to the person and Stop ends the wait', async () 
   assert.equal(await code, '')
 })
 
+test('questions the details can answer are not asked again', async () => {
+  const { settleQuestions } = await import('../src/cli.mjs')
+  const { Jobs, readJson, writeJson } = await import('../src/store.mjs')
+  const [jobsFile, questionsFile] = ['jobs.json', 'questions.json'].map((name) => join(home, 'data', name))
+  const saved = [readJson(jobsFile, {}), readJson(questionsFile, [])]
+  writeJson(jobsFile, { s: { id: 's', company: 'Acme', status: 'needs-answer' }, t: { id: 't', company: 'Bolt', status: 'needs-answer' } })
+  writeJson(questionsFile, [{ jobId: 's', question: 'School*', options: Array(100).fill('Another School') }, { jobId: 's', question: 'Discipline*', options: ['Physics', 'Art'] }, { jobId: 't', question: 'Shoe size?', options: [] }])
+  const jobs = new Jobs()
+  settleQuestions(jobs, { education: [{ school: 'Example University', degree: 'Bachelor', field: 'Physics', to: 2015 }] }, { get: () => undefined })
+  assert.deepEqual(readJson(questionsFile, []).map((row) => row.question), ['Shoe size?'])
+  assert.deepEqual([jobs.all.s.status, jobs.all.t.status], ['new', 'needs-answer'])
+  writeJson(jobsFile, saved[0])
+  writeJson(questionsFile, saved[1])
+})
+
 test('a click during other work waits its turn instead of being refused', async () => {
   const { worker } = app
   const order = []

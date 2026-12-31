@@ -252,3 +252,20 @@ test('a form with room for one school gets the latest finished degree', () => {
   assert.equal(known('School*', {}), null)
   assert.equal(pick(['Indeed', 'Company Website'], known('How did you initially hear about this job? *', { heard_from: ['Company website'] })), 'Company Website')
 })
+
+test('someone fine with any workplace is not asked about it', () => {
+  const who = { any_workplace: true, willing_to_relocate: true }
+  for (const question of ['Can you work a hybrid schedule consisting of 3 days per week in Alpharetta, GA ? *', 'Are you able to work onsite 5 days a week?', 'Are you comfortable working from our New York office?', 'Are you willing to commute to the office in Austin?', 'Are you open to working remotely?*']) {
+    assert.deepEqual(known(question, who), { yes: true }, question)
+    assert.equal(known(question, {}), null, question)
+  }
+  for (const question of ['Do you currently live in Seattle?', 'Are you able to work onsite without visa sponsorship?', 'Would you require relocation assistance?', 'Are you able to relocate at your own expense?', 'Do you prefer working remotely?', 'Are you able to work night shifts on-site?', 'Do you have experience working in a hybrid team?']) assert.equal(known(question, who)?.yes, undefined, question)
+})
+
+test('paying for the move yourself is answered only when you said so', () => {
+  const who = { any_workplace: true, willing_to_relocate: true, relocate_own_expense: true }
+  assert.deepEqual(known('Are you able to relocate at your own expense?', who), { yes: true })
+  assert.deepEqual(known('Are you willing to relocate without relocation assistance?', who), { yes: true })
+  assert.deepEqual(known('Would you require relocation assistance?', who), { yes: false })
+  assert.equal(known('Are you able to relocate at your own expense?', { willing_to_relocate: true }), null)
+})

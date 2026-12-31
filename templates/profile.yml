@@ -27,6 +27,8 @@ work:
 accept_privacy_notices: false # true = tick a required "I have read the privacy notice" box
 resume_lists_every_employer: false # true = answer No to "Have you worked here before?" at any company not on your resume
 willing_to_relocate: false
+relocate_own_expense: false # true = fine with paying for the move yourself
+any_workplace: false # true = say yes to hybrid, remote or full office weeks, wherever the job is
 text_messages: false            # agree to receive text messages?
 salary_expectation: ""          # empty = use the posted range, or H-1B pay data if you built it
 notice_period: ""

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
-import { hunt, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run } from './cli.mjs'
+import { hunt, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, settleQuestions } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { at, Jobs, readJson, ROOT, writeJson } from './store.mjs'
 
@@ -125,6 +125,7 @@ function answerQuestion({ key, value, everywhere }) {
   })
   writeJson(at('data', 'questions.json'), left)
   for (const job of jobs.list('needs-answer')) if (!left.some((row) => row.jobId === job.id)) jobs.set(job.id, { status: 'new', missing: [] })
+  return jobs.list('new').filter((job) => pending.some((row) => row.jobId === job.id))
 }
 
 /** What was filled in, for the person to check before it is sent. */
@@ -161,7 +162,12 @@ const actions = (worker) => ({
   },
   stop: () => worker.stop(),
   reply: ({ id, value, shared }) => worker.answer(id, value === null || typeof value === 'boolean' || worker.prompt?.kind !== 'question' ? value : { value, shared: shared !== false && !worker.prompt.essay }),
-  answer: answerQuestion,
+  answer: (request) => {
+    const ready = answerQuestion(request)
+    // The last question of a job was answered, so fill it in for review. Without the review step this would send it, so then it waits for you.
+    if (load().profile.review_before_submit !== true) return
+    for (const job of ready.filter((job) => !needsAccount(job))) worker.start(`Filling in ${job.company}`, () => run([], { io: worker.io(), jobId: job.id }), { next: true })
+  },
   skip: ({ id }) => {
     const jobs = new Jobs()
     if (!jobs.all[id]) throw new Error('That job is gone.')
@@ -186,6 +192,12 @@ const actions = (worker) => ({
 
 export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
   const worker = new Worker()
+  try {
+    const { profile, resumeText } = load()
+    settleQuestions(new Jobs(), profile, openMemory(resumeText))
+  } catch {
+    // Nothing is set up yet. The page itself says what is missing.
+  }
   const doing = actions(worker)
   let seen = Date.now()
   const server = createServer(async (request, response) => {
