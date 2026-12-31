@@ -165,7 +165,7 @@ async function mismatches(panel, name, texts, dates) {
   for (const [label, date] of dates) {
     for (const [part, value] of DATE_PARTS(date)) {
       const box = panel.locator(`${id(`formField-${label}`)} ${id(`dateSection${part}-input`)}`).first()
-      if ((await box.count()) && (await dateValue(box)) !== Number(value)) wrong.push(`${name}: ${label === 'startDate' ? 'start' : 'end'} ${part.toLowerCase()} should be ${value}`)
+      if ((await box.count()) && (await dateValue(box)) !== Number(value)) wrong.push(`${name}: ${/^(start|first)/.test(label) ? 'start' : 'end'} ${part.toLowerCase()} should be ${value}`)
     }
   }
   return wrong
@@ -292,8 +292,11 @@ async function clearFiles(page) {
   }
 }
 
+/** The first and last year at a school, for forms that ask. */
+const schoolYears = (school) => [['firstYearAttended', school.from], ['lastYearAttended', school.to]].filter(([, year]) => year).map(([label, year]) => [label, { year: Number(year) }])
+
 /** Fill in jobs and schools. Returns everything that does not match the resume. */
-async function experience(page, { resume, profile }) {
+async function experience(page, { resume, profile, studies = {} }) {
   const jobs = await addEntries(page, /^work experience$/i, 'workExperience', resume.work, async (panel, job) => {
     const dates = parseDates(job.dates)
     await setText(panel, '[name="location"]', job.location)
@@ -312,13 +315,16 @@ async function experience(page, { resume, profile }) {
     await setText(panel, '[name="schoolName"]', school.school)
     await setText(panel, '[name="gradeAverage"]', school.gpa)
     await chooseDegree(page, panel, school)
+    for (const [label, year] of schoolYears(school)) await setDate(panel, label, year)
     // Not required anywhere so far, so a problem here must not stop the application.
     await chooseStudy(page, panel, school).catch(() => {})
   }, async (panel, school, name) => {
-    const wrong = await mismatches(panel, name, [['[name="schoolName"]', school.school]], [])
+    const wrong = await mismatches(panel, name, [['[name="schoolName"]', school.school]], schoolYears(school))
     const button = panel.locator('button[name="degree"], [data-automation-id="formField-degree"] button').first()
     const shown = (await button.count()) ? (await button.innerText()).trim() : ''
     if (shown && !/select one/i.test(shown) && degreeOption([shown], school) < 0) wrong.push(`${name}: degree shows "${shown}"`)
+    const study = panel.locator(`[data-automation-id^="formField-field"] ${id('selectedItem')}`).first()
+    studies[school.school] = (await study.count()) ? (await study.innerText()).trim() : ''
     return wrong
   })
   return [...jobs, ...schools]
@@ -340,14 +346,15 @@ export async function applyWorkday(page, job, context) {
     if (await challenged(page)) return { status: 'blocked', answers, note: 'The site asked for a human check.' }
     const step = await stepName(page)
     context.say(`  ${step || 'Next page'}`)
-    const wrong = /experience/i.test(step) ? await experience(page, context) : []
+    const studies = {}
+    const wrong = /experience/i.test(step) ? await experience(page, { ...context, studies }) : []
     if (/experience/i.test(step)) await clearFiles(page)
     const result = await fillForm(page, context)
     answers.push(...result.answers)
     // Jobs and schools were compared with the form above, so list them for the person to check.
     if (/experience/i.test(step)) {
       context.resume.work.forEach((job, index) => answers.push({ question: `Work experience ${index + 1}`, value: [job.title, job.company, job.location, job.dates].filter(Boolean).join(', '), from: 'resume' }))
-      ;(context.profile.education ?? []).forEach((school, index) => answers.push({ question: `Education ${index + 1}`, value: [school.degree, school.school, school.gpa && `GPA ${school.gpa}`].filter(Boolean).join(', '), from: 'profile' }))
+      ;(context.profile.education ?? []).forEach((school, index) => answers.push({ question: `Education ${index + 1}`, value: [school.degree, studies[school.school], school.school, school.from && school.to && `${school.from} - ${school.to}`, school.gpa && `GPA ${school.gpa}`].filter(Boolean).join(', '), from: 'profile' }))
     }
     let missing = [...wrong, ...result.missing]
     if (missing.length && (await context.human(`Please finish these in the browser window, but do not press Next or Submit:\n  - ${missing.join('\n  - ')}\nThen continue here.`))) {

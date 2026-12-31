@@ -51,7 +51,7 @@ function skillsLine(row, resume, score) {
  * Tailor a Word resume. Only the choice and order of bullet points and the order of skills change.
  * Each job keeps its number of bullets and about the same length, so the layout stays put.
  */
-export function tailorDocx(buffer, resume, job, points = []) {
+export function tailorDocx(buffer, resume, job, points = [], fill = 1.03) {
   const files = readZip(buffer)
   const file = files.find((entry) => entry.name === 'word/document.xml')
   if (!file) throw new Error('The resume has no text. Save it again in Word as .docx.')
@@ -87,7 +87,7 @@ export function tailorDocx(buffer, resume, job, points = []) {
       ...group.map((bullet, order) => ({ text: bullet.text, xml: bullet.xml, order })),
       ...extra.filter((point) => !known.has(same(point.text.replace(/\*\*/g, '')))).map((point, order) => ({ text: point.text.replace(/\*\*/g, ''), xml: paragraph(group[0].xml, point.text), order: 100 + order })),
     ]
-    let room = group.reduce((sum, bullet) => sum + bullet.text.length, 0) * 1.03
+    let room = group.reduce((sum, bullet) => sum + bullet.text.length, 0) * fill
     const chosen = []
     const take = (choice) => {
       chosen.push(choice)

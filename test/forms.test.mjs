@@ -40,7 +40,7 @@ const profile = {
   name: 'Alex Example', email: 'a@b.co', phone: '5550100', country: 'United States', city: 'Austin', state_name: 'Texas', linkedin: 'linkedin.com/in/alex',
   work: { country: 'United States', authorized: true, needs_sponsorship: true }, eeo: { gender: 'decline' },
   current_company: 'Example Company', current_title: 'Engineer', heard_from: ['Careers page'],
-  education: [{ school: 'Example University', degree: 'Master', field: 'Computer Science', gpa: '3.8' }],
+  education: [{ school: 'Example University', degree: 'Master', field: 'Computer Science', gpa: '3.8', from: 2021, to: 2023 }],
 }
 const resume = { work: [{ company: 'Example Company', title: 'Engineer', location: 'Austin', dates: 'Jan 2022 - Present', bullets: ['Built things'] }, { company: 'Sample Studio', title: 'Developer', location: 'Remote', dates: 'Jun 2019 - Dec 2021', bullets: ['Made pages'] }] }
 
@@ -137,7 +137,7 @@ test('Workday layout: waits for sign-in, fills each page from the resume, submit
   assert.deepEqual(sent[0].data, {
     first: 'Alex', phoneType: 'Mobile', source: 'Careers Site', file: 'alex-resume.pdf',
     jobs: [['Engineer', 'Example Company', true, '01/2022'], ['Developer', 'Sample Studio', false, '06/2019']],
-    schools: [['Example University', "Master's Degree", 'Computer Science']], sponsor: 'Yes',
+    schools: [['Example University', "Master's Degree", 'Computer Science', '2021', '2023']], sponsor: 'Yes',
   })
 })
 

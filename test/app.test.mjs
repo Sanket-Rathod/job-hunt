@@ -13,6 +13,7 @@ const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await 
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
+const { onePagePdf, pageCount } = await import('../src/pdf.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
 
 const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
@@ -109,7 +110,20 @@ test('each job gets a resume folder, whatever its name contains', async () => {
   writeFileSync(join(home, 'private', 'resume.docx'), word(paragraph('Example Company'), paragraph('Built things', true)))
   const { path } = await makeResume({ company: 'A/B: Co', title: '../../Engineer', location: '', url: '' }, { name: 'Alex Example' }, resumeText)
   assert.ok(path.startsWith(join(home, 'To Apply')) && existsSync(path))
-  assert.match(path, /Alex_Example_Resume\.docx$/)
+  assert.match(path, /Alex_Example_Resume\.pdf$/)
+  assert.equal(pageCount(readFileSync(path)), 1)
+})
+
+test('a resume always becomes one page, or is refused', async () => {
+  const lines = (count) => word(...Array.from({ length: count }, (_, index) => paragraph(`Built service number ${index}`, true)))
+  const short = await onePagePdf(lines(20))
+  assert.equal(short.tight, 1)
+  assert.equal(pageCount(short.pdf), 1)
+  // One line too many for the page is solved by tighter lines.
+  const long = await onePagePdf(lines(55))
+  assert.ok(long.tight < 1)
+  assert.equal(pageCount(long.pdf), 1)
+  assert.equal(await onePagePdf(lines(90)), null)
 })
 
 test('a sent job still opens its resume folder', async () => {

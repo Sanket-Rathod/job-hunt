@@ -4,7 +4,8 @@ const COUNTRIES = /\b(canada|united kingdom|uk|england|germany|france|ireland|in
 const DECLINE = /declin|prefer not|(do not|don't|not) (wish|want)|choose not|rather not/i
 const yes = (value) => ({ yes: Boolean(value) })
 const text = (value) => (value === undefined || value === null || value === '' ? null : { text: String(value) })
-const personal = (value) => (!value || /^decline$/i.test(value) ? { decline: true } : /^(yes|no)$/i.test(value) ? yes(/^yes$/i.test(value)) : text(value))
+// A list gives several wordings of the same fact, best first.
+const personal = (value) => (Array.isArray(value) ? { text: String(value[0]), any: value.map(String) } : !value || /^decline$/i.test(value) ? { decline: true } : /^(yes|no)$/i.test(value) ? yes(/^yes$/i.test(value)) : text(value))
 
 /**
  * Work permission questions can cost someone a job or be a false statement,

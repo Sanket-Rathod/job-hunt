@@ -181,3 +181,15 @@ test('only a plain privacy notice is accepted for the person', () => {
   assert.equal(privacyNotice(notice, {}), null)
   for (const more of ['I agree to the privacy policy and to receive marketing emails', 'I agree to arbitration and the privacy policy', 'I consent to a background check', 'I agree to the privacy policy and to receive text messages', 'I certify that my answers are true']) assert.equal(privacyNotice(more, yes), null, more)
 })
+
+test('race and veteran answers use the wording the form offers', () => {
+  const profile = { eeo: { race: ['South Asian', 'Asian'], veteran: ['I am not a veteran', 'I am not a protected veteran', 'No'] } }
+  const race = known('Please indicate your Race / Ethnicity.', profile)
+  assert.equal(pick(['White', 'Asian (Not Hispanic or Latino) (United States of America)', 'Caucasian'], race), 'Asian (Not Hispanic or Latino) (United States of America)')
+  assert.equal(pick(['East Asian', 'South Asian'], race), 'South Asian')
+  assert.equal(pick(['White', 'East Asian'], race), null)
+  const veteran = known('Please select the veteran status which most accurately describes your status.', profile)
+  assert.equal(pick(['I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED', 'I AM NOT A VETERAN', 'DISABLED VETERAN'], veteran), 'I AM NOT A VETERAN')
+  assert.equal(pick(['I am a protected veteran', 'I am not a protected veteran'], veteran), 'I am not a protected veteran')
+  assert.equal(pick(['I identify as a veteran, just not a protected veteran', 'Disabled veteran'], veteran), null)
+})

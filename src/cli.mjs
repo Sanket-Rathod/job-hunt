@@ -8,6 +8,7 @@ import { hasLogin, openLogin } from './login.mjs'
 import { notify, schedule } from './schedule.mjs'
 import { parsePoints, tailorDocx } from './docx.mjs'
 import { judge, payRange, titleWanted } from './match.mjs'
+import { onePagePdf } from './pdf.mjs'
 import { parseResume, tailor, writePdf } from './resume.mjs'
 import { readBoard, readUrl } from './sources.mjs'
 import { companyKey, openSponsors, sponsorBoards, sponsorProblem, sponsorRules, updateSponsors } from './sponsors.mjs'
@@ -211,10 +212,18 @@ export async function makeResume(job, profile, resumeText) {
   const word = at('private', 'resume.docx')
   if (existsSync(word)) {
     const notes = at('private', 'work-points.md')
-    const made = tailorDocx(readFileSync(word), resume, job, parsePoints(existsSync(notes) ? readFileSync(notes, 'utf8') : ''))
-    const path = join(folder, `${name}.docx`)
-    writeFileSync(path, made.data)
-    return { path, resume: made.resume }
+    const points = parsePoints(existsSync(notes) ? readFileSync(notes, 'utf8') : '')
+    // Always one page. If tighter lines are not enough, shorter points are chosen.
+    for (const fill of [1.03, 0.95, 0.87, 0.8]) {
+      const made = tailorDocx(readFileSync(word), resume, job, points, fill)
+      const page = await onePagePdf(made.data, { channel: profile.browser })
+      if (!page) continue
+      const path = join(folder, `${name}.pdf`)
+      writeFileSync(path, page.pdf)
+      rmSync(join(folder, `${name}.docx`), { force: true })
+      return { path, resume: made.resume }
+    }
+    throw new Error('Your resume does not fit on one page. Shorten private/resume.docx a little.')
   }
   const tailored = tailor(resume, job)
   return { path: await writePdf(tailored, profile, join(folder, `${name}.pdf`)), resume: tailored }

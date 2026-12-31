@@ -36,7 +36,7 @@ heard_from: []                  # for "How did you hear about us?", such as [Car
 eeo:
   gender: decline
   hispanic: decline
-  race: decline
+  race: decline                                  # or a list, best wording first: [South Asian, Asian]
   veteran: decline
   disability: decline
   sexual_orientation: decline
@@ -50,6 +50,8 @@ education: []
 #    field: Computer Science
 #    field_as: [Computer and Information Science]   # other names for the same subject
 #    gpa: ""
+#    from: 2018                                   # first and last year, for forms that ask
+#    to: 2022
 
 search:
   titles: [Software Engineer, Backend Engineer]
