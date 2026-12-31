@@ -31,7 +31,7 @@ willing_to_relocate: false
 relocate_own_expense: false # true = fine with paying for the move yourself
 any_workplace: false # true = say yes to hybrid, remote or full office weeks, wherever the job is
 text_messages: false            # agree to receive text messages?
-salary_expectation: ""          # empty = use the posted range, or H-1B pay data if you built it
+salary_expectation: ""          # empty = the posted range, else the company's own H-1B filings if you built that data
 notice_period: ""
 heard_from: []                  # for "How did you hear about us?", such as [Careers page, LinkedIn]
 

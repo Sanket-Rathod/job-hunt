@@ -50,6 +50,7 @@ test('sponsors are matched, filtered and given a local wage level', async () => 
     row('Smith & Quiet Lending, Inc.', { CASE_STATUS: 'Certified - Withdrawn' }),
     row('Body Shop LLC', { TOTAL_WORKER_POSITIONS: 9, SECONDARY_ENTITY: 'Yes', H_1B_DEPENDENT: 'Yes' }),
     row('Giant Corp', { TOTAL_WORKER_POSITIONS: 900 }),
+    ...[[101000, 'I'], [101000, 'I'], [126000, 'II'], [126000, 'II'], [128000, 'III'], [128000, 'III']].map(([pay, level]) => row('Modest Pay Inc', { JOB_TITLE: 'Software Engineer', WAGE_RATE_OF_PAY_FROM: pay, PW_WAGE_LEVEL: level, PREVAILING_WAGE: { I: 90000, II: 110000, III: 130000 }[level] })),
     row('Hourly Co', { WAGE_RATE_OF_PAY_FROM: 60, WAGE_UNIT_OF_PAY: 'Hour' }),
   ])
   await build([{ quarter: '2026Q4', path: join(folder, 'q.xlsx') }], join(folder, 's.db'))
@@ -74,6 +75,14 @@ test('sponsors are matched, filtered and given a local wage level', async () => 
   assert.equal(ask('Southfield, MI', [140000, 180000]).amount, 160000)
   assert.deepEqual(ask('Southfield, MI', null), { amount: 150000, basis: "this company's H-1B filings" })
   assert.match(ask('Southfield, MI', null, null).basis, /OAKLAND/)
+  // Its own filings count, also without "senior" in the title, and not the higher pay of the area.
+  const modest = sponsors.find('Modest Pay')
+  const pay = (wanted) => sponsors.salary({ location: 'Southfield, MI' }, null, {}, modest, wanted)
+  assert.deepEqual(pay(0), { amount: 126000, basis: "this company's H-1B filings" })
+  assert.equal(pay(3).amount, 130000, 'level 3 is about the most it paid')
+  assert.equal(pay(4).amount, 128000, 'level 4 is out of reach, so its highest pay')
+  assert.deepEqual(sponsors.filed(modest, sponsors.levels('Southfield', 'MI')), { count: 6, low: 101000, middle: 126000, high: 128000, level: 2 })
+  assert.equal(sponsors.filed(undefined, null), null)
   assert.equal(ask('Nowhere, ZZ', null, null), null)
   assert.equal(companyKey('The Foo Company, Inc.'), 'foo')
 })

@@ -74,6 +74,13 @@ function init() {
 export const sameCompany = (a, b) => (companyKey(a.company) || safe(a.company)) === (companyKey(b.company) || safe(b.company))
 export const sameRole = (a, b) => sameCompany(a, b) && safe(a.title) === safe(b.title)
 
+/** What the company paid in its own filings, and whether that is usually below the wage level you want. */
+function filedPay(job, profile, sponsors, company) {
+  const filed = sponsors?.filed(company, sponsors.area(job, profile))
+  const wanted = sponsorRules(profile).min_wage_level
+  return filed ? { ...filed, wanted, below: filed.level < wanted } : null
+}
+
 /** Fit, then sponsorship history, then likely wage level. */
 function assess(job, profile, resumeText, sponsors, now = Date.now()) {
   const verdict = judge(job, profile, resumeText, Number(now))
@@ -88,7 +95,7 @@ function assess(job, profile, resumeText, sponsors, now = Date.now()) {
   const wage = sponsors.wage(job, payRange(job.salary) ?? payRange(job.description), profile, company)
   if (wage && wage.level < rules.min_wage_level) return no(`pay is likely wage level ${wage.level} in ${wage.county}`)
   const rank = verdict.score + (wage ? [-25, -15, 0, 15, 30][wage.level] : 0) + (company?.new_software ? 5 : 0)
-  return { ...verdict, rank: job.big ? rank - 25 : rank, wage, sponsor: company && { filings: company.software, fresh: company.new_software, moved: company.moved_software } }
+  return { ...verdict, rank: job.big ? rank - 25 : rank, wage, filed: filedPay(job, profile, sponsors, company), sponsor: company && { filings: company.software, fresh: company.new_software, moved: company.moved_software } }
 }
 
 function consider(jobs, job, profile, resumeText, sponsors) {
@@ -412,7 +419,8 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
       say(`\n${practice ? 'Practising' : reviewing ? 'Filling in' : 'Applying'}: ${job.company} - ${job.title}`)
       const folder = recordFolder(job)
       const { path: resumePath, resume: tailored } = await makeResume(job, profile, resumeText)
-      const pay = !profile.salary_expectation && sponsors?.salary(job, payRange(job.salary) ?? payRange(job.description), profile, sponsors.find(job.company))
+      const company = sponsors?.find(job.company)
+      const pay = !profile.salary_expectation && sponsors?.salary(job, payRange(job.salary) ?? payRange(job.description), profile, company, sponsorRules(profile).min_wage_level)
       if (pay) say(`  Salary answer if asked: ${money(pay.amount)} (${pay.basis})`)
       browser ??= await openBrowser(at('private', 'browser'), { channel: profile.browser, headless: hidden })
       let submitting = false
@@ -454,7 +462,7 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
         const again = approved ? outcome.note : undefined
         Object.assign(outcome, { status: 'review', note: again, approval: fingerprint(answers, tailored), filledAt: new Date().toISOString() })
       }
-      jobs.set(job.id, ['filled', 'waiting'].includes(outcome.status) ? { status: 'new', note: outcome.note } : { ...outcome, missing })
+      jobs.set(job.id, ['filled', 'waiting'].includes(outcome.status) ? { status: 'new', note: outcome.note } : { ...outcome, missing, asking: pay || null, filed: filedPay(job, profile, sponsors, company) })
       if (outcome.status === 'applied') moveToApplied(job)
       if (outcome.status === 'closed') await prepare(jobs, profile, resumeText)
       say(`  ${outcome.status}${outcome.note ? `: ${outcome.note}` : ''}${missing?.length ? `\n  - ${missing.join('\n  - ')}` : ''}`)
