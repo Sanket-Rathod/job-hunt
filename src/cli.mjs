@@ -66,7 +66,9 @@ function init() {
   console.log('\nFill in these three files, then run: npm start scan')
 }
 
-const sameRole = (a, b) => safe(a.company) === safe(b.company) && safe(a.title) === safe(b.title)
+// "Acme" and "Acme, Inc." are one company.
+export const sameCompany = (a, b) => (companyKey(a.company) || safe(a.company)) === (companyKey(b.company) || safe(b.company))
+export const sameRole = (a, b) => sameCompany(a, b) && safe(a.title) === safe(b.title)
 
 /** Fit, then sponsorship history, then likely wage level. */
 function assess(job, profile, resumeText, sponsors, now = Date.now()) {
@@ -289,7 +291,7 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
         say(`\nReached today's limit of ${limits.per_day} applications.`)
         break
       }
-      if (!practice && jobs.list(...DONE).filter((other) => safe(other.company) === safe(job.company)).length >= limits.per_company) {
+      if (!practice && jobs.list(...DONE).filter((other) => sameCompany(other, job)).length >= limits.per_company) {
         jobs.set(job.id, { status: 'skipped', note: `Already applied to ${limits.per_company} jobs at this company.` })
         continue
       }
