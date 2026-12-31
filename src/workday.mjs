@@ -262,14 +262,23 @@ async function chooseStudy(page, panel, school) {
   const options = page.locator('[role="option"]:not([data-automation-id="selectedItem"]):visible')
   for (const name of names) {
     await ((await menu.count()) ? menu.first() : box).click({ timeout: 5000 })
-    if (!(await menu.count())) {
-      await box.fill(name)
-      await box.press('Enter')
-    }
+    const search = !(await menu.count())
+    // A search typed before the list has opened is lost, and the whole list is shown instead.
+    if (search) await options.first().waitFor({ timeout: 2500 }).catch(() => {})
     let index = -1
-    for (let wait = 0; wait < 10 && index < 0; wait++) {
-      await page.waitForTimeout(300)
-      index = (await options.allInnerTexts()).findIndex((text) => same(text) === same(name))
+    for (let turn = 0; turn < (search ? 2 : 1) && index < 0; turn++) {
+      if (search) {
+        await box.fill(name)
+        await box.press('Enter')
+      }
+      let shown = []
+      for (let wait = 0; wait < 10 && index < 0; wait++) {
+        await page.waitForTimeout(300)
+        shown = await options.allInnerTexts()
+        index = shown.findIndex((text) => same(text) === same(name))
+      }
+      const words = same(name).split(' ')
+      if (shown.length && shown.every((text) => words.some((word) => same(text).includes(word)))) break
     }
     if (index >= 0) {
       const inner = options.nth(index).locator(id('promptOption'))

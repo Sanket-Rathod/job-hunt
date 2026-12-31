@@ -58,8 +58,9 @@ export function docxHtml(buffer, tight = 1) {
     }).join('')
     const left = twips(at.left ?? 0)
     const indent = at.hanging ? -twips(at.hanging) : twips(at.first ?? 0)
-    const stops = [...part(own, 'tabs').matchAll(/<w:tab [^>]*w:pos="(\d+)"/g)].map((stop) => twips(stop[1]))
-    const drawn = line && `<b class="line" style="left:${points(shift?.[1] ?? 0)}pt;top:${points(line[1])}pt;width:${points(line[2])}pt;height:${points(line[3])}pt"></b>`
+    const stops = [...part(own, 'tabs').matchAll(/<w:tab [^>]*w:pos="(\d+)"[^>]*>/g)].map((stop) => `${/w:val="(right|end)"/.test(stop[0]) ? 'R' : ''}${twips(stop[1])}`)
+    // Whole pixels, or Chrome rounds each line on its own and some come out thinner.
+    const drawn = line && `<b class="line" style="left:${points(shift?.[1] ?? 0)}pt;top:${points(line[1])}pt;width:${points(line[2])}pt;height:${Math.round((points(line[3]) * 96) / 72)}px"></b>`
     // Word squeezes the spaces of justified lines a little to fit one more word.
     const squeeze = at.align === 'both' ? 6 : 0
     // A drawn line pushes the text of an empty row below it.
@@ -80,11 +81,21 @@ export function docxHtml(buffer, tight = 1) {
 function settle(left) {
   const point = 96 / 72
   for (const row of document.querySelectorAll('.row')) {
-    const stops = row.dataset.stops.split(' ').filter(Boolean).map(Number)
+    const stops = row.dataset.stops.split(' ').filter(Boolean).map((stop) => ({ at: Number(stop.replace('R', '')), right: stop.startsWith('R') }))
     for (const tab of row.querySelectorAll('.tab')) {
       const here = tab.getBoundingClientRect().left / point - left
-      const next = stops.find((stop) => stop > here + 0.1) ?? (Math.floor(here / 36 + 0.01) + 1) * 36
-      tab.style.width = `${next - here}pt`
+      const stop = stops.find((one) => one.at > here + 0.1) ?? { at: (Math.floor(here / 36 + 0.01) + 1) * 36 }
+      let after = 0
+      if (stop.right) {
+        // The text up to the next tab or line break ends at the stop.
+        const range = document.createRange()
+        range.setStartAfter(tab)
+        const end = [...row.querySelectorAll('.tab, br')].find((one) => tab.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING)
+        if (end) range.setEndBefore(end)
+        else range.setEndAfter(row.lastChild)
+        after = range.getBoundingClientRect().width / point
+      }
+      tab.style.width = `${Math.max(0, stop.at - here - after)}pt`
     }
   }
   return document.querySelector('main').getBoundingClientRect().height / point
