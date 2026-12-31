@@ -93,7 +93,7 @@ class Worker {
   }
 }
 
-const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score || null, matched: job.matched ?? [], gaps: job.matched && job.description ? skillsAsked(job).filter((term) => !job.matched.includes(term)) : [], wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), own: OWN_BROWSER.includes(job.ats), folder: Boolean(resumeFolder(job)) })
+const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score || null, matched: job.matched ?? [], gaps: job.matched && job.description ? skillsAsked(job).filter((term) => !job.matched.includes(term)) : [], wage: job.wage, filed: job.filed, asking: job.asking, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), own: OWN_BROWSER.includes(job.ats), folder: Boolean(resumeFolder(job)) })
 
 /** The same question from several companies is shown once. */
 function openQuestions(jobs) {
