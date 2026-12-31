@@ -60,7 +60,10 @@ export function known(question, profile) {
   if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return !/total|\bote\b/.test(q) || !profile.salary_expectation ? text(profile.salary_expectation) : text(`Base salary of $${Number(profile.salary_expectation).toLocaleString('en-US')}; open to discussing total compensation`)
   if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
   if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)
-  if (/how did you (first )?(hear|find|learn)/.test(q)) return text(profile.heard_from)
+  if (/how did you (first )?(hear|find|learn)/.test(q)) {
+    const places = [profile.heard_from ?? []].flat().filter(Boolean)
+    return places.length ? { text: String(places[0]), any: places.map(String) } : null
+  }
   if (/notice period/.test(q)) return text(profile.notice_period)
   if (/sexual orientation/.test(q)) return personal(eeo.sexual_orientation)
   if (/transgender/.test(q)) return personal(eeo.transgender)
@@ -72,6 +75,8 @@ export function known(question, profile) {
   return null
 }
 
+const PLACES = [/linkedin/, /career|jobs? (page|site)/, /^((the|our|your|their|company|corporate|employer)('s)? )*(web ?site|web ?page|site)\b|company (web ?site|site)/]
+
 /** Choose the option that says the same thing. Unclear or qualified options return null. */
 export function pick(options, answer) {
   if (!answer) return null
@@ -81,6 +86,14 @@ export function pick(options, answer) {
   if ('yes' in answer) {
     const word = answer.yes ? 'yes' : 'no'
     return only(rows.filter((row) => row.n === word)) ?? (rows.filter((row) => new RegExp(`^${word}\\b`).test(row.n)).length === 1 ? only(rows.filter((row) => new RegExp(`^${word}\\b`).test(row.n) && row.n.split(' ').length <= 5 && !/without|but|except|unless|sponsor/.test(row.n))) : null)
+  }
+  if (answer.any) {
+    // Places in order of preference: the first one the form offers is used.
+    for (const place of answer.any) {
+      const found = pick(options, { text: place }) ?? rows.filter((row) => (PLACES.find((rule) => rule.test(norm(place))) ?? /^$/).test(row.n) && !/recruit|referr|employee|\bad\b|advert|event|message/.test(row.n)).sort((a, b) => a.n.length - b.n.length)[0]?.option
+      if (found) return found
+    }
+    return null
   }
   const want = norm(answer.text)
   return (

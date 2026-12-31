@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { jobFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
@@ -10,6 +11,30 @@ import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
 export const PORT = Number(process.env.JOB_HUNT_PORT ?? 4573)
 const NOTES = () => at('private', 'work-points.md')
 const openPage = (address) => execFile(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [address], () => {})
+
+// What the "My details" form can change. Work permission answers are left to the file, where they are explained.
+const DETAILS = ['email', 'phone', 'address', 'postal_code', 'linkedin', 'github', 'website', 'notice_period', 'heard_from']
+const PROFILE = () => at('private', 'profile.yml')
+
+function readDetails() {
+  const profile = parseDocument(readFileSync(PROFILE(), 'utf8')).toJS() ?? {}
+  return Object.fromEntries(DETAILS.map((key) => [key, [profile[key] ?? ''].flat().join(', ')]))
+}
+
+function saveDetails(details) {
+  const doc = parseDocument(readFileSync(PROFILE(), 'utf8'))
+  if (doc.errors.length) throw new Error('profile.yml has a mistake in it, so nothing was saved.')
+  for (const key of DETAILS) {
+    if (typeof details[key] !== 'string') continue
+    const value = details[key].replace(/\s+/g, ' ').trim().slice(0, 300)
+    if (key === 'email' && !/^\S+@\S+\.\S+$/.test(value)) throw new Error('Type a full email address.')
+    if (key === 'phone' && value.replace(/\D/g, '').length < 7) throw new Error('Type a full phone number.')
+    doc.set(key, key === 'heard_from' ? value.split(',').map((item) => item.trim()).filter(Boolean) : value)
+  }
+  const temporary = `${PROFILE()}.tmp`
+  writeFileSync(temporary, doc.toString({ lineWidth: 0 }), { mode: 0o600 })
+  renameSync(temporary, PROFILE())
+}
 
 /** One piece of work at a time, with its messages and the question it is waiting on. */
 class Worker {
@@ -114,6 +139,7 @@ const actions = (worker) => ({
     jobs.set(id, { status: 'skipped', note: 'Skipped by you.' })
     writeJson(at('data', 'questions.json'), readJson(at('data', 'questions.json'), []).filter((row) => row.jobId !== id))
   },
+  details: saveDetails,
   points: ({ text }) => writeFileSync(NOTES(), String(text).slice(0, 200000), { mode: 0o600 }),
   schedule: ({ times }) => schedule(String(times).trim() ? [times] : ['off'], () => {}),
   folder: ({ id }) => {
@@ -146,6 +172,7 @@ export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
             applied: jobs.list('applied').map(view).sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt))),
           })
         }
+        if (request.url === '/api/details') return send(200, readDetails())
         if (request.url === '/api/points') return send(200, { text: existsSync(NOTES()) ? readFileSync(NOTES(), 'utf8') : '' })
         return send(404, { error: 'Not found.' })
       }

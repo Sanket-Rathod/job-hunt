@@ -33,6 +33,7 @@ window.fetch = async (path, { body } = {}) => {
   const name = String(path).replace('/api/', '')
   if (name === 'state') return Response.json(structuredClone(demo))
   if (name === 'points' && !body) return Response.json({ text: points })
+  if (name === 'details' && !body) return Response.json({ address: '1 Example Street', postal_code: '00000', email: 'alex@example.com', phone: '555 010 0000', heard_from: 'Careers page, Company website, LinkedIn' })
   actions[name]?.(JSON.parse(body))
   return Response.json({ ok: true })
 }

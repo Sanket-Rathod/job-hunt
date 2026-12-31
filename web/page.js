@@ -7,7 +7,7 @@ const make = (tag, props = {}, ...children) => {
 }
 const money = (amount) => `$${Math.round(amount).toLocaleString('en-US')}`
 let state = null
-let tab = 'waiting'
+let tab = location.hash === '#settings' ? 'settings' : 'waiting'
 let shown = ''
 let shownNow = ''
 
@@ -57,6 +57,24 @@ const folder = (job) => job.folder && button('Resume folder', () => call('folder
 const nothing = (text) => make('p', { className: 'card soft', textContent: text })
 const HELP = { 'needs-answer': 'Needs an answer. See Questions.', 'needs-code': 'Needs the code from your email.', 'needs-signin': 'Needs you to sign in.', blocked: 'The site showed a human check.', unconfirmed: 'May have been sent. Check your email before applying again.', failed: 'Did not work.' }
 
+const DETAILS = [['address', 'Street address', 'street-address'], ['postal_code', 'ZIP code', 'postal-code'], ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'], ['linkedin', 'LinkedIn', 'url'], ['github', 'GitHub (leave empty to leave it out)', 'off'], ['website', 'Website', 'off'], ['notice_period', 'Notice period', 'off'], ['heard_from', 'How did you hear about us? (first choice first, separated by commas)', 'off']]
+function detailsCard() {
+  const inputs = Object.fromEntries(DETAILS.map(([key, , autocomplete]) => [key, make('input', { type: 'text', id: `my-${key}`, autocomplete, disabled: true })]))
+  const saved = make('span', { className: 'soft', role: 'status' })
+  const save = button('Save', async () => {
+    saved.textContent = ''
+    if (await call('details', Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value])))) saved.textContent = 'Saved on this computer.'
+  }, true)
+  save.disabled = true
+  fetch('/api/details').then((response) => response.json()).then((details) => {
+    if (details.error) return ($('error').textContent = details.error)
+    for (const [key, input] of Object.entries(inputs)) Object.assign(input, { value: details[key] ?? '', disabled: false })
+    save.disabled = false
+  })
+  return make('article', { className: 'card' }, make('h2', { textContent: 'My details' }), make('p', { className: 'soft', textContent: 'Used to fill in applications. Kept on this computer.' }),
+    DETAILS.map(([key, label]) => [make('label', { className: 'field', htmlFor: `my-${key}`, textContent: label }), inputs[key]]).flat(), make('div', { className: 'row' }, save, saved))
+}
+
 const tabs = {
   waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find new jobs".')]) },
   questions: {
@@ -82,6 +100,7 @@ const tabs = {
       fetch('/api/points').then((response) => response.json()).then(({ text }) => (points.value = text))
       const saved = make('span', { className: 'soft', role: 'status' })
       return [
+        detailsCard(),
         make('article', { className: 'card' }, make('h2', { textContent: 'More of my work' }), make('p', { className: 'soft', textContent: 'List everything you did at each company. The best points for each job are swapped into your resume, and its design stays the same. Use your real work only. Put **stars** around words to make them bold.' }), make('label', { htmlFor: 'points', textContent: 'Points' }), points, make('div', { className: 'row' }, button('Save', async () => { if (await call('points', { text: points.value })) saved.textContent = 'Saved. New resumes will use these.' }, true), saved)),
         make('article', { className: 'card' }, make('h2', { textContent: 'Automatic runs' }), make('p', { className: 'soft', textContent: 'Finds jobs and applies every day at these times. Leave empty to turn it off.' }), make('label', { htmlFor: 'times', textContent: 'Times (24-hour)' }), times, make('div', { className: 'row' }, button('Save', () => call('schedule', { times: times.value }), true))),
       ]
