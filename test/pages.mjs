@@ -23,6 +23,7 @@ const select = (id, label, required = true) => `<div class="field-wrapper"><div 
 const greenhouse = `<form onsubmit="return false">
 <div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" aria-required="true"></div>
 <div class="field-wrapper"><label for="last_name">Last Name*</label><input id="last_name" aria-required="true"></div>
+<div class="field-wrapper"><label for="email">Email*</label><input id="email" aria-required="true"></div>
 <fieldset><legend>Phone</legend>${select('country', 'Country')}<div><label for="phone">Phone*</label><input id="phone" type="tel" aria-required="true"></div></fieldset>
 <div role="group" aria-labelledby="upload-label-resume" aria-required="true"><div id="upload-label-resume" class="upload-label">Resume/CV*</div><label for="resume">Attach</label><input id="resume" type="file"></div>
 ${select('q1', 'Will you now or in the future require sponsorship for a visa to remain in your current location?')}<div id="extra"></div>
@@ -36,6 +37,7 @@ const leverText = (name, label) => `<li class="application-question"><div class=
 const leverRadio = (name, label, options, required) => `<li class="application-question"><div class="application-label">${label}${required ? '✱' : ''}</div><div class="application-field"><ul>${options.map((option) => `<li><label><input type="radio" name="${name}" value="${option}" ${required ? 'required' : ''}><span>${option}</span></label></li>`).join('')}</ul></div></li>`
 const lever = `<form onsubmit="return false"><ul><li class="application-question"><label><div class="application-label">Resume/CV ✱</div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
 <li class="application-question"><label><div class="application-label">Full name✱</div><div class="application-field"><input name="name" required></div></label></li>
+${leverText('email', 'Email')}
 ${leverText('auth', 'Are you legally authorized to work in the United States?')}
 ${leverRadio('sponsor', 'Do you require visa sponsorship?', ['No', 'Yes'], true)}${leverRadio('relocate', 'Are you willing to relocate?', ['Yes', 'No'])}${leverRadio('age', 'What is your age range?', ['21-29', '30-39'])}
 </ul><button type="button" id="go">SUBMIT APPLICATION</button></form>${script(`
@@ -61,13 +63,14 @@ next(()=>{D.file=$('#f').files[0]?.name;D.jobs=$$('#W .list>div').map(d=>[$('[na
 function three(){step(3,${JSON.stringify(menu('q', 'Will you now or in the future require visa sponsorship?'))});menus('#q',['Yes','No']);next(()=>{D.sponsor=$('#q').innerText;four()})}
 function four(){step(4,'<p>Review</p>');next(()=>send(D))}`)}`
 
-const code = `<main><label for="n">Name*</label><input id="n" required><button id="go">Submit application</button></main>${script(`
+const code = `<main><label for="n">Name*</label><input id="n" required><label for="m">Email*</label><input id="m" required><label for="resume">Resume</label><input id="resume" type="file"><button id="go">Submit application</button></main>${script(`
 let asked=false
 $('#go').onclick=()=>{if(!asked){asked=true;$('#go').insertAdjacentHTML('beforebegin','<label for="security-input-0">Security code</label><input id="security-input-0">');return}if($('#security-input-0').value==='AB12')send({name:$('#n').value})}`)}`
 const framed = '<iframe src="/lever" width="900" height="900"></iframe>'
 
 export const pages = {
   code,
+  newsletter: `<label for="m">Email*</label><input id="m" required><button onclick="fetch(location.pathname,{method:'POST',body:'{}'})">Submit</button>`,
   framed,
   ashby: ashby(true),
   silent: ashby(false),

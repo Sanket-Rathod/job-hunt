@@ -21,6 +21,8 @@ test('work permission questions are answered only when clear', () => {
     ['Will you require Atom Computing to sponsor you to obtain a work visa now or in the future?', true],
     ['Are you authorized to work in the US without sponsorship?', false],
     ['Do you require visa sponsorship?', true],
+    ['Do you now or will you in the future require sponsorship for work authorization to work in the USA?', true],
+    ['Do you require sponsorship and are you authorized to work in the US?', null],
     ['Are you authorized to work in Canada?', null],
     ['Are you authorized to work in the US and will you require sponsorship?', null],
     ['Are you authorized to work for any employer in the US?', null],
@@ -97,4 +99,12 @@ test('jobs abroad are not mistaken for US remote jobs', async () => {
   assert.deepEqual(payRange('Base: $150K - $190K'), [150000, 190000])
   assert.deepEqual(payRange('between $137,500 and $185,000.00'), [137500, 185000])
   assert.equal(payRange('401k and 10-20 people'), null)
+})
+
+test('simple facts are recognised in other wording', () => {
+  const more = { ...profile, current_company: 'Acme', current_title: 'Engineer' }
+  assert.equal(known('In which city and state do you currently reside?*', more).text, 'Austin, Texas')
+  assert.equal(known('What city are you currently located in? (MANDATORY)', more).text, 'Austin, Texas')
+  assert.equal(known('Who is your current/most recent employer?*', more).text, 'Acme')
+  assert.equal(known('What is your current/most recent job title?*', more).text, 'Engineer')
 })

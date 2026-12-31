@@ -29,6 +29,7 @@ before(async () => {
 })
 after(async () => {
   await browser?.close()
+  server?.closeAllConnections()
   server?.close()
 })
 
@@ -44,7 +45,7 @@ async function go(name, { answers = {}, ats, ...extra } = {}) {
   let submitting = 0
   const job = { id: name, ats: ats ?? (name.startsWith('workday') ? 'workday' : 'greenhouse'), company: 'Acme', title: 'Engineer', applyUrl: `${base}/${name}` }
   const result = await applyTo(browser, job, {
-    job, profile, resume, resumePath, memory: new Memory({}, () => {}), submit: true, interactive: true, settleMs: 250, uploadWait: 200, confirmMs: 2500, signInMs: 6000,
+    job, profile, resume, resumePath, memory: new Memory({}, () => {}), submit: true, interactive: true, settleMs: 250, formMs: 1000, uploadWait: 200, confirmMs: 2500, signInMs: 6000,
     say() {}, human: async () => false, draft: null,
     ask: async ({ question, options }) => (asked.push({ question, options }), Object.entries(answers).find(([key]) => question.includes(key))?.[1] ?? null),
     onSubmitting: () => submitting++, wasSubmitting: () => submitting > 0, ...extra,
@@ -93,6 +94,13 @@ test('no confirmation is reported as unconfirmed and Submit is clicked once', as
   assert.equal(sent.length, 1)
 })
 
+test('a page with some other form on it is never submitted', async () => {
+  const { result, submitting, sent } = await go('newsletter')
+  assert.equal(result.status, 'failed')
+  assert.equal(submitting, 0)
+  assert.equal(sent.length, 0)
+})
+
 test('human checks, sign-in pages and closed jobs are not pushed through', async () => {
   assert.equal((await go('challenge')).result.status, 'blocked')
   assert.equal((await go('signin')).result.status, 'needs-signin')
@@ -114,7 +122,7 @@ test('assisted sites: fills a form inside a frame and leaves Submit to the perso
   const { result, submitting } = await go('framed', { ats: 'other', menu: async () => choices.shift(), say: (line) => said.push(line) })
   assert.equal(result.status, 'waiting')
   assert.equal(submitting, 0)
-  assert.match(said.join(), /Filled 4 answers/)
+  assert.match(said.join(), /Filled 5 answers/)
 })
 
 test('Workday layout: waits for sign-in, fills each page from the resume, submits once', async () => {

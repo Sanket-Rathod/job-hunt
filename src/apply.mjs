@@ -75,7 +75,13 @@ export async function submitOnce(page, button, context) {
 
 async function applyForm(page, job, context) {
   await page.goto(job.applyUrl, { waitUntil: 'domcontentloaded', timeout: 45000 })
-  await page.locator('input[type="file"], input[type="email"], textarea, input[type="password"]').first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {})
+  await page.locator('input[type="file"], input[type="email"], textarea, input[type="password"]').first().waitFor({ state: 'attached', timeout: context.formMs ?? 15000 }).catch(() => {})
+  // Some companies send Greenhouse visitors to their own site. Greenhouse still hosts the form itself.
+  const [, board, token] = job.id.match(/^greenhouse:([^:]+):(\d+)$/) ?? []
+  if (token && !new URL(page.url()).host.endsWith('greenhouse.io')) {
+    await page.goto(`https://job-boards.greenhouse.io/embed/job_app?for=${board}&token=${token}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    await page.locator('input[type="file"]').first().waitFor({ state: 'attached', timeout: context.formMs ?? 15000 }).catch(() => {})
+  }
   await page.waitForTimeout(context.settleMs ?? 1500)
   if (await challenged(page)) return { status: 'blocked', note: 'The site asked for a human check before the form.' }
   if (await page.locator('input[type="password"]:visible').count()) return { status: 'needs-signin', note: 'This site needs an account.' }
@@ -85,6 +91,9 @@ async function applyForm(page, job, context) {
   if (CONFIRMED.test(text)) return { status: 'unconfirmed', note: 'The page already says an application was received. Check it yourself.' }
 
   let result = await fillForm(page, context)
+  // A company page can hold other forms, such as a newsletter. A real application has both of these.
+  const real = result.answers.some((row) => row.from === 'tailored resume') && result.answers.some((row) => row.value === context.profile.email)
+  if (!real) return { status: 'failed', ...result, note: 'This does not look like the application form, so nothing was sent.' }
   if (result.missing.length && (await context.human(`Please finish these in the browser window, but do not submit:\n  - ${result.missing.join('\n  - ')}\nThen press Enter.`))) {
     result = { ...result, missing: (await page.evaluate(readPage)).filter((field) => field.required && !field.value).map((field) => field.question) }
   }
