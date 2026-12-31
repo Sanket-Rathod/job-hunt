@@ -188,3 +188,23 @@ test('Eightfold career sites are read page by page until the jobs get old', asyn
     globalThis.fetch = real
   }
 })
+
+test('sites that want few visits are skipped when a search starts again soon', async () => {
+  const real = globalThis.fetch
+  const visits = []
+  Object.assign(pace, { smallMs: 1, siteMs: 1 })
+  globalThis.fetch = async (url) => {
+    visits.push(new URL(url).host)
+    return Response.json({ jobs: [] })
+  }
+  try {
+    writeFileSync(join(home, 'private', 'sources.yml'), 'sources:\n  - { type: greenhouse, board: acme }\n  - { type: workable, board: bolt }\n')
+    await scan(() => {})
+    assert.deepEqual([...visits].sort(), ['apply.workable.com', 'boards-api.greenhouse.io'])
+    visits.length = 0
+    await scan(() => {})
+    assert.deepEqual(visits, ['boards-api.greenhouse.io'])
+  } finally {
+    globalThis.fetch = real
+  }
+})

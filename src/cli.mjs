@@ -127,6 +127,8 @@ export function nextPace(pace, outcome, now = Date.now()) {
 }
 
 /** With `workday`, read just one Workday company: the one waiting longest. Otherwise read all the other boards. */
+const SELDOM = ['workable', 'rippling', 'recruitee', 'eightfold']
+
 export async function scan(log = console.log, stopped = () => false, { workday = false } = {}) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
@@ -158,7 +160,9 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   const slowly = profile.limits?.workday_seconds > 0
   const turn = (source) => (workday ? source.type === 'workday' : !slowly || source.type !== 'workday')
   const every = (rules.required ? sponsorBoards(sponsors, profile).filter((source) => !mine.some((own) => place(own) === place(source))) : []).filter(turn)
-  const extra = every.filter((source) => !resting(source))
+  // Greenhouse, Ashby and Lever publish their lists for programs. The other sites get fewer visits, however often a search starts.
+  const early = (source) => SELDOM.includes(source.type) && Date.now() - (memo.boards[place(source)] ?? 0) < 7.5 * 36e5
+  const extra = every.filter((source) => !resting(source) && !early(source))
   // Boards not read for the longest time come first, so repeated scans cover all of them.
   extra.sort((a, b) => (memo.boards[place(a)] ?? 0) - (memo.boards[place(b)] ?? 0))
   const useful = (rules.required ? mine.filter((source) => !source.company || source.big || !sponsorProblem(sponsors.find(source.company), rules)) : mine).filter(turn)
@@ -173,7 +177,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   }
   if (extra.length && !workday) log(`Reading ${useful.length} of your boards and ${sources.length - useful.length} of ${extra.length} sponsor boards.`)
   let fits = 0
-  let left = every.length - extra.length
+  let left = every.filter(resting).length
   let failed = 0
   for (const [index, source] of sources.entries()) {
     const name = source.company || source.board || source.url
@@ -181,6 +185,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
       left++
       continue
     }
+    if (!workday && early(source)) continue
     let outcome = 'read'
     try {
       const found = await readBoard(source, { titles: profile.search.titles, maxAge: profile.search.max_age_days, wanted: (title) => titleWanted(title, profile.search), known: (id) => Boolean(jobs.all[id]) })
