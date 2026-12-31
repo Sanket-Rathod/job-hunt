@@ -97,6 +97,20 @@ export function latestSchool(profile, year = new Date().getFullYear()) {
   return finished.sort((a, b) => (b.to ?? 0) - (a.to ?? 0))[0] ?? null
 }
 
+const linkedinOf = ({ linkedin }) => text(linkedin && (/^http/.test(linkedin) ? linkedin : `https://www.${linkedin.replace(/^www\./, '')}`))
+const webAddress = (value) => text(value && (/^http/.test(value) ? value : `https://${value}`))
+
+/** "Add the link to your LinkedIn account", in any length. One link only, and only yours. */
+function linkAsked(q, profile) {
+  if (!/^(please )?(add|provide|share|enter|paste|include|insert|give( us)?)\b.*\b(link|url|address)\b.*\byour\b/.test(q) && !/^(what is )?your .*\b(link|url)\b/.test(q)) return null
+  if (/\b(video|recording|sample|article|code you|project you|reference|resume|cover)/.test(q)) return null
+  const linkedin = /linkedin/.test(q)
+  const work = /portfolio|github|personal (web)?site|website/.test(q)
+  if (linkedin === work) return null
+  if (linkedin) return linkedinOf(profile)
+  return /portfolio|site/.test(q) ? webAddress(profile.website || (/github/.test(q) ? profile.github : '')) : webAddress(profile.github)
+}
+
 /** Answer from the profile, or return null when a person should decide. */
 export function known(question, profile) {
   const q = norm(question)
@@ -115,7 +129,7 @@ export function known(question, profile) {
     if (/e-?mail/.test(q)) return text(profile.email)
     if (/(phone|mobile)( number)?$|^phone/.test(q) && !/type|extension|code|device/.test(q)) return text(profile.phone)
     if (/phone (device )?type/.test(q)) return text('Mobile')
-    if (/linkedin/.test(q)) return text(profile.linkedin && (/^http/.test(profile.linkedin) ? profile.linkedin : `https://www.${profile.linkedin.replace(/^www\./, '')}`))
+    if (/linkedin/.test(q)) return linkedinOf(profile)
     if (/github/.test(q)) return text(profile.github)
     if (/portfolio|personal (site|website)|^website/.test(q)) return text(profile.website)
     if (/^(current |most recent )?(company|employer)( name)?$/.test(q)) return text(profile.current_company)
@@ -132,6 +146,8 @@ export function known(question, profile) {
     if (/^(street )?address( line 1)?$/.test(q)) return text(street(profile))
     if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
   }
+  const link = linkAsked(q, profile)
+  if (link) return link
   if (/^what (is your (current )?country( of residence)?|country (are|do) you .*(based|located|live|reside).*)\??$/.test(q)) return text(profile.country)
   if (/^(in )?(what|which) city( and state)? (are|do) you (currently )?(located|based|live|reside)( in)?\??( \(mandatory\))?$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
   if (/^(who|what) is your current(\/most recent| or most recent)? (company|employer)\??$/.test(q)) return text(profile.current_company)
