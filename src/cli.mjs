@@ -83,6 +83,7 @@ function filedPay(job, profile, sponsors, company) {
 
 /** Fit, then sponsorship history, then likely wage level. */
 function assess(job, profile, resumeText, sponsors, now = Date.now()) {
+  if (sponsors && job.location) job.location = sponsors.withState(job.location)
   const verdict = judge(job, profile, resumeText, Number(now))
   if (!verdict.fit) return verdict
   const rules = { ...sponsorRules(profile), ...(job.big && { max_filings: 0 }) }
