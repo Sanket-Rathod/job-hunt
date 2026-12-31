@@ -196,6 +196,8 @@ export function openMemory(resumeText) {
 
 const folderName = (job) => `${job.company} - ${job.title}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110).replace(/[. ]+$/, '')
 export const jobFolder = (job, parent = 'To Apply') => at(parent, folderName(job))
+/** Where the resume is now: it moves to "Applied" once the job is sent. */
+export const resumeFolder = (job) => [jobFolder(job), jobFolder(job, 'Applied')].find((path) => existsSync(path))
 
 /** Write the resume for one job into its own folder. Uses your Word file if there is one, so the design stays yours. */
 export async function makeResume(job, profile, resumeText) {

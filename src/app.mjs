@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
-import { jobFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
+import { resumeFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
 
@@ -77,7 +77,7 @@ class Worker {
   }
 }
 
-const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score, wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), folder: existsSync(jobFolder(job)) })
+const view = (job) => ({ id: job.id, company: job.company, title: job.title, location: job.location, salary: job.salary, url: job.url, score: job.score, wage: job.wage, sponsor: job.sponsor, note: job.note, missing: job.missing, submittedAt: job.submittedAt, status: job.status, signin: needsAccount(job), folder: Boolean(resumeFolder(job)) })
 
 /** The same question from several companies is shown once. */
 function openQuestions(jobs) {
@@ -144,8 +144,8 @@ const actions = (worker) => ({
   schedule: ({ times }) => schedule(String(times).trim() ? [times] : ['off'], () => {}),
   folder: ({ id }) => {
     const job = id && new Jobs().all[id]
-    const path = job ? jobFolder(job) : at('To Apply')
-    if (existsSync(path)) openPage(path)
+    const path = job ? resumeFolder(job) : at('To Apply')
+    if (path && existsSync(path)) openPage(path)
   },
 })
 
