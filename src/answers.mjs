@@ -19,7 +19,9 @@ function workPermission(q, work = {}) {
   if (work.authorized === undefined || work.needs_sponsorship === undefined) return null
   if (/what|which|describe|explain|status|type of|if (yes|so|no)|any employer|permanent|unrestricted|citizen|(that|this|which|your|the) country|country (you|in)|(company|employer) support/.test(q)) return null
   if (/without/.test(q) && sponsor) return yes(work.authorized && !work.needs_sponsorship)
-  if (sponsor && authorized) return null
+  // "Do you now or will you in the future require sponsorship for work authorization" is one question.
+  const single = /^(do|will|would) you\b.*\b(require|need)\b.*sponsor/.test(q) && !/\b(and|or) (are|do|have|can) you\b|\?.*\?/.test(q)
+  if (sponsor && authorized && !single) return null
   if (sponsor) return /\bnot (need|require)/.test(q) ? null : /(require|need|request|sponsor)/.test(q) ? yes(work.needs_sponsorship) : null
   return /\bnot\b/.test(q) ? null : yes(work.authorized)
 }
@@ -52,6 +54,9 @@ export function known(question, profile) {
     if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
   }
   if (/^what (is your (current )?country( of residence)?|country (are|do) you .*(based|located|live|reside).*)\??$/.test(q)) return text(profile.country)
+  if (/^(in )?(what|which) city( and state)? (are|do) you (currently )?(located|based|live|reside)( in)?\??( \(mandatory\))?$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
+  if (/^(who|what) is your current(\/most recent| or most recent)? (company|employer)\??$/.test(q)) return text(profile.current_company)
+  if (/^what is your current(\/most recent| or most recent)? (job )?title\??$/.test(q)) return text(profile.current_title)
   if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return text(profile.salary_expectation)
   if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
   if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)

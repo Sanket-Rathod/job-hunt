@@ -104,7 +104,12 @@ async function scan() {
   for (const job of jobs.list('new', 'rejected', 'needs-answer')) {
     if (job.status === 'rejected') memo.rulesKey !== rulesKey && delete jobs.all[job.id]
     else Object.assign(job, assess(job, profile, resumeText, sponsors))
+    if (jobs.all[job.id] && !job.fit) job.status = 'rejected'
   }
+  // Do not keep asking about jobs that no longer fit.
+  const asked = readJson(at('data', 'questions.json'), [])
+  const current = asked.filter((row) => jobs.all[row.jobId]?.status === 'needs-answer')
+  if (current.length !== asked.length) writeJson(at('data', 'questions.json'), current)
   memo.rulesKey = rulesKey
   const mine = readYaml(at('private', 'sources.yml')).sources ?? []
   const place = (source) => source.url || `${source.type}:${source.board}`
