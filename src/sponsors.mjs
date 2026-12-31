@@ -150,6 +150,8 @@ export class Sponsors {
     this.byPlace = db.prepare('SELECT county FROM places WHERE city=? AND state=?')
     this.byCounty = db.prepare('SELECT level, pay FROM wages WHERE state=? AND county=? ORDER BY level')
     this.history = db.prepare(`SELECT pay FROM filings WHERE company=? AND soc='${SOFTWARE}' AND state=? AND pay IS NOT NULL AND title LIKE '%senior%' ORDER BY pay`)
+    this.anywhere = db.prepare(`SELECT pay FROM filings WHERE company=? AND soc='${SOFTWARE}' AND pay IS NOT NULL AND title LIKE '%senior%' ORDER BY pay`)
+    this.market = db.prepare(`SELECT pay FROM filings WHERE state=? AND county=? AND soc='${SOFTWARE}' AND pay IS NOT NULL AND title LIKE '%senior%' ORDER BY pay`)
   }
 
   find(name) {
@@ -172,14 +174,34 @@ export class Sponsors {
     return start.every((pay, index) => !index || pay > start[index - 1]) ? { county, state, start } : null
   }
 
-  /** Estimate a job's wage level from the middle of its pay range and the cheapest listed place. */
-  wage(job, range, profile, company) {
+  /** Wage levels in the cheapest listed place, which gives the best level for the same pay. */
+  area(job, profile) {
     const spots = spotsIn(job.location)
     const home = [profile.city, profile.state]
     // For remote work the wage area is where the person lives and works.
     const options = (spots.length ? spots : REMOTE.test(job.location ?? '') ? [home] : []).map(([city, state]) => this.levels(city, state)).filter(Boolean)
-    if (!options.length) return null
-    const best = options.sort((a, b) => a.start[3] - b.start[3])[0]
+    return options.sort((a, b) => a.start[3] - b.start[3])[0] ?? null
+  }
+
+  /**
+   * A base salary to ask for. With a posted range: its middle, or more if that reaches level 4 within the range.
+   * Without one: what this company, or else this area, paid senior software developers in recent filings.
+   */
+  salary(job, range, profile, company) {
+    const area = this.area(job, profile)
+    const round = (amount) => Math.ceil(amount / 1000) * 1000
+    if (range) return { amount: Math.min(range[1], round(Math.max((range[0] + range[1]) / 2, Math.min(area?.start[3] ?? 0, range[1])))), basis: 'posted range' }
+    const middle = (rows) => (rows.length >= 3 ? rows[Math.floor(rows.length / 2)].pay : null)
+    const own = company && (area && middle(this.history.all(company.company, area.state)) || middle(this.anywhere.all(company.company)))
+    if (own) return { amount: round(own), basis: 'this company\'s H-1B filings' }
+    const local = area && middle(this.market.all(area.state, area.county))
+    return local ? { amount: round(local), basis: `H-1B filings in ${area.county}, ${area.state}` } : null
+  }
+
+  /** Estimate a job's wage level from the middle of its pay range and the cheapest listed place. */
+  wage(job, range, profile, company) {
+    const best = this.area(job, profile)
+    if (!best) return null
     let pay = range && Math.round((range[0] + range[1]) / 2)
     let basis = 'posted pay'
     if (!pay && company) {

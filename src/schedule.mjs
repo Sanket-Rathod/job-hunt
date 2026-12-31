@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { at, HOME, ROOT } from './store.mjs'
@@ -8,7 +8,7 @@ const LABEL = 'com.job-hunt.daily'
 const FILE = join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`)
 const xml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-export function plist(hour, minute, { node = process.execPath, args = ['daily'], label = LABEL, log = at('data', 'daily.log') } = {}) {
+export function plist(times, { node = process.execPath, args = ['daily'], label = LABEL, log = at('data', 'daily.log') } = {}) {
   const list = [node, join(ROOT, 'bin', 'job-hunt.mjs'), ...args].map((part) => `<string>${xml(part)}</string>`).join('')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -16,7 +16,7 @@ export function plist(hour, minute, { node = process.execPath, args = ['daily'],
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array>${list}</array>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(process.env.PATH ?? '')}</string><key>JOB_HUNT_HOME</key><string>${xml(HOME)}</string></dict>
-<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>
+<key>StartCalendarInterval</key><array>${times.map(([hour, minute]) => `<dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>`).join('')}</array>
 <key>StandardOutPath</key><string>${xml(log)}</string><key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict></plist>
 `
@@ -24,28 +24,59 @@ export function plist(hour, minute, { node = process.execPath, args = ['daily'],
 
 const launchctl = (...args) => execFileSync('launchctl', args, { stdio: 'pipe' })
 
-export function schedule(when) {
-  const time = when?.match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
+export const readTimes = (list) => list.flatMap((item) => String(item).split(/[\s,]+/)).filter(Boolean).map((item) => {
+  const match = item.match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
+  if (!match) throw new Error(`"${item}" is not a time. Use a 24-hour time such as 8:00 or 17:30.`)
+  return [Number(match[1]), Number(match[2])]
+})
+
+/** The times that are set now, such as ["08:00", "17:00"]. */
+export function currentTimes() {
+  if (process.platform !== 'darwin' || !existsSync(FILE)) return []
+  return [...readFileSync(FILE, 'utf8').matchAll(/<key>Hour<\/key><integer>(\d+)<\/integer><key>Minute<\/key><integer>(\d+)/g)].map((match) => `${match[1].padStart(2, '0')}:${match[2].padStart(2, '0')}`)
+}
+
+export function schedule(list, say = console.log) {
+  const off = list[0] === 'off'
+  const times = off ? [] : readTimes(list)
   if (process.platform !== 'darwin') {
-    if (!time) throw new Error('Give a time, such as: npm start schedule 10:00')
-    return console.log(`Add this line with "crontab -e":\n${Number(time[2])} ${Number(time[1])} * * * cd "${ROOT}" && "${process.execPath}" bin/job-hunt.mjs daily >> data/daily.log 2>&1`)
+    if (!times.length) return say('Give the times, such as: npm start schedule 8:00 17:00')
+    return say(`Add these lines with "crontab -e":\n${times.map(([hour, minute]) => `${minute} ${hour} * * * cd "${ROOT}" && "${process.execPath}" bin/job-hunt.mjs daily >> data/daily.log 2>&1`).join('\n')}`)
   }
+  if (!off && !times.length) return say(currentTimes().length ? `Runs every day at ${currentTimes().join(', ')}.` : 'Automatic runs are off.')
   const domain = `gui/${process.getuid()}`
-  if (when === 'off' || time) {
-    try {
-      launchctl('bootout', `${domain}/${LABEL}`)
-    } catch {} // It was not running.
-  }
-  if (when === 'off') {
+  try {
+    launchctl('bootout', `${domain}/${LABEL}`)
+  } catch {} // It was not running.
+  if (off) {
     rmSync(FILE, { force: true })
-    return console.log('The daily run is off.')
+    return say('Automatic runs are off.')
   }
-  if (!time) return console.log(existsSync(FILE) ? 'The daily run is on. Stop it with: npm start schedule off' : 'The daily run is off. Start it with: npm start schedule 10:00')
   mkdirSync(dirname(FILE), { recursive: true })
   mkdirSync(at('data'), { recursive: true })
-  writeFileSync(FILE, plist(Number(time[1]), Number(time[2])))
-  launchctl('bootstrap', domain, FILE)
-  console.log(`Every day at ${when}, job-hunt will scan and apply. If the Mac is asleep, it runs after waking.\nResults: data/daily.log\nStop it with: npm start schedule off`)
+  writeFileSync(FILE, plist(times))
+  for (let attempt = 0; ; attempt++) {
+    try {
+      launchctl('bootstrap', domain, FILE)
+      break
+    } catch (error) {
+      // macOS can need a moment to finish removing the old one.
+      if (attempt === 5) throw error
+      execFileSync('sleep', ['0.5'])
+    }
+  }
+  say(`Runs every day at ${currentTimes().join(', ')}. If the Mac is asleep, it runs after waking.`)
+}
+
+/** A clickable icon, so nobody has to use the terminal. */
+export function installApp() {
+  if (process.platform !== 'darwin') return console.log('The icon is for Macs. Elsewhere, run "npm start" to open the page.')
+  const target = join(homedir(), 'Desktop', 'Job Hunt.app')
+  const quote = (text) => `'${text.replace(/'/g, `'\\''`)}'`
+  const command = `cd ${quote(ROOT)} && PATH=${quote(process.env.PATH ?? '')} JOB_HUNT_HOME=${quote(HOME)} ${quote(process.execPath)} bin/job-hunt.mjs page >> ${quote(at('data', 'app.log'))} 2>&1 &`
+  mkdirSync(at('data'), { recursive: true })
+  execFileSync('osacompile', ['-o', target, '-e', `do shell script ${JSON.stringify(command)}`])
+  console.log(`Created "${target}". Double-click it to open Job Hunt.`)
 }
 
 export function notify(message) {

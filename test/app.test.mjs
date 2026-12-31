@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { after, before } from 'node:test'
+
+// Everything is written to a temporary folder, never to a real history.
+const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
+process.env.JOB_HUNT_HOME = home
+const { serve } = await import('../src/app.mjs')
+const { makeResume } = await import('../src/cli.mjs')
+const { plist, readTimes } = await import('../src/schedule.mjs')
+const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
+const { readZip, writeZip } = await import('../src/zip.mjs')
+
+const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
+const read = (name) => JSON.parse(readFileSync(join(home, 'data', name), 'utf8'))
+const row = (jobId, question, extra = {}) => ({ jobId, question, options: ['Yes', 'No'], ...extra })
+let app, port
+before(async () => {
+  for (const folder of ['private', 'data']) mkdirSync(join(home, folder))
+  writeFileSync(join(home, 'private', 'profile.yml'), 'name: Alex Example\nemail: a@b.co\nphone: "1"\ncountry: United States\nsearch: { titles: [Engineer] }\n')
+  writeFileSync(join(home, 'private', 'resume.md'), resumeText)
+  const job = (id, company) => ({ id, ats: 'ashby', company, title: 'Engineer', url: 'https://example.com', status: 'needs-answer', fit: true, score: 90 })
+  writeFileSync(join(home, 'data', 'jobs.json'), JSON.stringify({ a: job('a', 'Acme'), b: job('b', 'Bolt') }))
+  writeFileSync(join(home, 'data', 'questions.json'), JSON.stringify([row('a', 'Can you travel?'), row('b', 'Can you travel?'), row('b', 'Tell us more', { options: [], essay: true })]))
+  app = await serve({ port: 0 })
+  port = app.server.address().port
+})
+after(() => {
+  app?.server.closeAllConnections()
+  app?.server.close()
+})
+
+const ask = (method, path, { headers = {}, body } = {}) => new Promise((done, fail) => {
+  const call = request({ host: '127.0.0.1', port, method, path, headers: { host: `127.0.0.1:${port}`, ...headers } }, (response) => {
+    let text = ''
+    response.on('data', (part) => (text += part)).on('end', () => done({ status: response.statusCode, text }))
+  }).on('error', fail)
+  call.end(body && JSON.stringify(body))
+})
+const post = (path, body, origin = `http://127.0.0.1:${port}`) => ask('POST', path, { body, headers: { origin, 'content-type': 'application/json' } })
+
+test('other websites cannot read or control the page', async () => {
+  assert.equal((await ask('GET', '/api/state', { headers: { host: 'evil.example' } })).status, 403)
+  assert.equal((await post('/api/apply', {}, 'https://evil.example')).status, 403)
+  assert.equal((await ask('POST', '/api/apply', { body: {} })).status, 403)
+  assert.equal((await post('/api/constructor', {})).status, 404)
+})
+
+test('one answer covers every company that asked the same thing', async () => {
+  const state = JSON.parse((await ask('GET', '/api/state')).text)
+  assert.equal(state.questions.length, 2)
+  assert.deepEqual(state.questions[0].companies, ['Acme', 'Bolt'])
+  assert.equal((await post('/api/answer', { key: state.questions[0].key, value: 'Maybe' })).status, 400)
+  assert.equal((await post('/api/answer', { key: state.questions[0].key, value: 'Yes' })).status, 200)
+  assert.equal(read('jobs.json').a.status, 'new')
+  assert.equal(read('jobs.json').b.status, 'needs-answer')
+  assert.equal(read('questions.json').length, 1)
+})
+
+test('the page passes questions to the person and Stop ends the wait', async () => {
+  const io = app.worker.io()
+  const job = { company: 'Acme', title: 'Engineer' }
+  const waiting = io.ask({ question: 'Shoe size?', options: [], job })
+  const { prompt } = JSON.parse((await ask('GET', '/api/state')).text)
+  assert.equal(prompt.message, 'Shoe size?')
+  await post('/api/reply', { id: prompt.id, value: '9', shared: false })
+  assert.deepEqual(await waiting, { value: '9', shared: false })
+  const code = io.code(job)
+  await post('/api/stop', {})
+  assert.equal(await code, '')
+})
+
+const paragraph = (text, bullet) => `<w:p>${bullet ? '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>' : ''}<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`
+const word = (...rows) => writeZip([{ name: 'word/document.xml', data: Buffer.from(`<w:document><w:body>${rows.join('')}<w:sectPr/></w:body></w:document>`) }, { name: 'word/styles.xml', data: Buffer.from('<same/>') }])
+
+test('a Word resume keeps its design and gets the best points', () => {
+  const source = word(paragraph('Acme 2020'), paragraph('Wrote internal reports for the sales team', true), paragraph('Built Java services for payments', true), paragraph('SKILLS').replace('<w:p>', '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'), paragraph('Java', true))
+  const points = parsePoints('## Acme\n- Ran **Kafka** & streams\n## Other\n- Kafka at a different company')
+  const made = tailorDocx(source, { work: [{ company: 'Acme', bullets: [] }] }, { title: 'Engineer', description: 'Kafka and Java' }, points)
+  const files = readZip(made.data)
+  const xml = files[0].data.toString()
+  assert.equal(files[1].data.toString(), '<same/>')
+  assert.equal(made.resume.work[0].bullets.length, 2)
+  assert.match(xml, /<w:b\/><w:sz w:val="20"\/><\/w:rPr><w:t xml:space="preserve">Kafka</)
+  assert.match(xml, /Built Java services/)
+  assert.match(xml, />Java<\/w:t>/)
+  assert.doesNotMatch(xml, /sales team|different company/)
+  assert.ok(xml.endsWith('<w:sectPr/></w:body></w:document>'))
+})
+
+test('each job gets a resume folder, whatever its name contains', async () => {
+  writeFileSync(join(home, 'private', 'resume.docx'), word(paragraph('Example Company'), paragraph('Built things', true)))
+  const { path } = await makeResume({ company: 'A/B: Co', title: '../../Engineer', location: '', url: '' }, { name: 'Alex Example' }, resumeText)
+  assert.ok(path.startsWith(join(home, 'To Apply')) && existsSync(path))
+  assert.match(path, /Alex_Example_Resume\.docx$/)
+})
+
+test('several run times are accepted and bad ones are refused', () => {
+  assert.deepEqual(readTimes(['8:00, 17:30']), [[8, 0], [17, 30]])
+  assert.throws(() => readTimes(['25:00']), /not a time/)
+  assert.equal(plist([[8, 0], [17, 30]]).match(/<key>Hour<\/key>/g).length, 2)
+})

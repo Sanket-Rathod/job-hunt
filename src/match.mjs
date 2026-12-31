@@ -52,6 +52,9 @@ export const abroad = (location = '') => ABROAD.test(location) && !IN_US.test(lo
 export const titleWanted = (title, search) =>
   (search.titles ?? []).some((term) => hasTerm(title, term)) && !(search.exclude_titles ?? []).some((term) => hasTerm(title, term))
 
+// Some sites give only a day. Count from the end of that day, so today's jobs are not lost.
+const postedBy = (when) => new Date(when).getTime() + (/^\d{4}-\d\d-\d\d(T0[0-8]:00:00(\.000)?Z)?$/.test(when) ? 864e5 : 0)
+
 /** Decide whether a job fits. Fixed rules only, so the same job always gets the same score. */
 export function judge(job, profile, resumeText, now = Date.now()) {
   const search = profile.search ?? {}
@@ -60,7 +63,7 @@ export function judge(job, profile, resumeText, now = Date.now()) {
   if (!titleWanted(job.title, search)) return no('job title is not one you want')
   if (job.location && search.locations?.length && !search.locations.some((place) => hasTerm(job.location, place))) return no(`location: ${job.location}`)
   if (/^(united states|usa?)$/i.test(profile.country ?? '') && abroad(job.location)) return no(`location: ${job.location}`)
-  if (search.max_age_days && job.postedAt && now - new Date(job.postedAt) > search.max_age_days * 864e5) return no(`older than ${search.max_age_days} days`)
+  if (search.max_age_days && job.postedAt && now - postedBy(job.postedAt) > search.max_age_days * 864e5) return no(`older than ${search.max_age_days} days`)
   if (profile.work?.needs_sponsorship && NO_SPONSOR.some((rule) => rule.test(text))) return no('posting rules out visa sponsorship')
   const years = yearsRequired(text)
   if (profile.years_experience && years > profile.years_experience + 1) return no(`asks for ${years}+ years`)

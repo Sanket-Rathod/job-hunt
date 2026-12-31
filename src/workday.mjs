@@ -91,7 +91,7 @@ export async function applyWorkday(page, job, context) {
   if (await challenged(page)) return { status: 'blocked', note: 'The site asked for a human check.' }
   if (await manual.count()) await manual.first().click()
   else if (/no longer|doesn't exist|does not exist|not found/i.test(await page.locator('body').innerText())) return { status: 'closed' }
-  if (!(await waitForSignIn(page, job, context))) return { status: 'needs-signin', note: 'Workday needs you to sign in. Run "npm start run" when you are at the computer.' }
+  if (!(await waitForSignIn(page, job, context))) return { status: 'needs-signin', note: 'Workday needs you to sign in. Open it from the Job Hunt page.' }
 
   const answers = []
   for (let turn = 0; turn < 20; turn++) {
@@ -103,7 +103,7 @@ export async function applyWorkday(page, job, context) {
     const result = await fillForm(page, context)
     answers.push(...result.answers)
     let missing = result.missing
-    if (missing.length && (await context.human(`Please finish these in the browser window, but do not press Next or Submit:\n  - ${missing.join('\n  - ')}\nThen press Enter.`))) {
+    if (missing.length && (await context.human(`Please finish these in the browser window, but do not press Next or Submit:\n  - ${missing.join('\n  - ')}\nThen continue here.`))) {
       missing = (await page.evaluate(readPage)).filter((field) => field.required && !field.value).map((field) => field.question)
     }
     if (missing.length) return { status: 'needs-answer', answers, missing }
@@ -121,7 +121,7 @@ export async function applyWorkday(page, job, context) {
     }
     if (!moved) {
       const errors = [...new Set(await page.locator(`${id('errorMessage')}:visible, [role="alert"]:visible`).allInnerTexts())].join('; ').slice(0, 300)
-      if (!(await context.human(`Workday did not accept this page. ${errors}\nFix it in the browser window, but do not press Next, then press Enter.`))) return { status: 'needs-answer', answers, missing: [errors || `Workday did not accept "${step}"`] }
+      if (!(await context.human(`Workday did not accept this page. ${errors}\nFix it in the browser window, but do not press Next, then continue here.`))) return { status: 'needs-answer', answers, missing: [errors || `Workday did not accept "${step}"`] }
     }
   }
   return { status: 'failed', answers, note: 'Workday kept returning to the same page.' }
