@@ -104,14 +104,21 @@ function consider(jobs, job, profile, resumeText, sponsors) {
 const PAUSE = 4 * 3600000
 
 // Seconds between two Workday companies. A run of good answers moves one step faster, a refusal one step slower.
-const STEPS = [30, 45, 60, 120, 300]
+// A pace that was refused is not tried again for a day.
+const STEPS = [15, 30, 45, 60, 120, 300]
 const ENOUGH = 20
+const DAY = 24 * 3600000
 export const startPace = (seconds) => ({ seconds: STEPS.findLast((step) => step <= seconds) ?? STEPS[0], good: 0, at: 0 })
 export function nextPace(pace, outcome, now = Date.now()) {
   const step = STEPS.indexOf(pace.seconds)
-  if (outcome === 'refused') return { seconds: STEPS[Math.min(step + 1, STEPS.length - 1)], good: 0, at: now }
+  if (outcome === 'refused') {
+    const seconds = STEPS[Math.min(step + 1, STEPS.length - 1)]
+    return { seconds, good: 0, at: now, limit: { seconds, until: now + DAY } }
+  }
   const good = pace.good + (outcome === 'read' ? 1 : 0)
-  return good >= ENOUGH && step > 0 ? { seconds: STEPS[step - 1], good: 0, at: now } : { ...pace, good, at: now }
+  const faster = STEPS[step - 1]
+  const allowed = faster && !(pace.limit?.until > now && faster < pace.limit.seconds)
+  return good >= ENOUGH && allowed ? { ...pace, seconds: faster, good: 0, at: now } : { ...pace, good, at: now }
 }
 
 /** With `workday`, read just one Workday company: the one waiting longest. Otherwise read all the other boards. */
