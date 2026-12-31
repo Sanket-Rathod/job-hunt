@@ -70,6 +70,9 @@ export const titleWanted = (title, search) =>
 // Some sites give only a day. Count from the end of that day, so today's jobs are not lost.
 const postedBy = (when) => new Date(when).getTime() + (/^\d{4}-\d\d-\d\d(T0[0-8]:00:00(\.000)?Z)?$/.test(when) ? 864e5 : 0)
 
+/** The skills a posting names. A company called Lambda is not asking for AWS Lambda each time it says its name. */
+export const skillsAsked = (job) => techIn(`${job.title}\n${job.description ?? ''}`).filter((term) => term.toLowerCase() !== String(job.company ?? '').toLowerCase())
+
 /** Decide whether a job fits. Fixed rules only, so the same job always gets the same score. */
 export function judge(job, profile, resumeText, now = Date.now()) {
   const search = profile.search ?? {}
@@ -84,7 +87,7 @@ export function judge(job, profile, resumeText, now = Date.now()) {
   if (profile.years_experience && years > profile.years_experience + 1) return no(`asks for ${years}+ years`)
   const pay = topSalary(job.salary || job.description)
   if (search.min_salary && pay && pay < search.min_salary) return no(`pays up to $${pay.toLocaleString('en-US')}`)
-  const asked = techIn(text)
+  const asked = skillsAsked(job)
   const mine = new Set(techIn(resumeText))
   const matched = asked.filter((term) => mine.has(term))
   const missing = asked.filter((term) => !mine.has(term))

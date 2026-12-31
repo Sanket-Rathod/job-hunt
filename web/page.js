@@ -44,10 +44,12 @@ function jobCard(job, buttons) {
     [job.location, job.salary].filter(Boolean).join(' | '),
     job.wage && `Likely wage level ${job.wage.level} of 4 (level 4 starts at ${money(job.wage.levelFour)} in ${job.wage.county})`,
     job.sponsor && `${job.sponsor.filings} software H-1B filings in the last year, ${job.sponsor.fresh} for new hires`,
+    job.matched?.length && `Skills you have: ${job.matched.join(', ')}`,
+    job.gaps?.length && `Asked for, not on your resume: ${job.gaps.join(', ')}`,
     job.submittedAt && `Sent ${new Date(job.submittedAt).toLocaleString()}`,
   ]
   return make('article', { className: 'card' },
-    make('h3', { textContent: `${job.company}: ${job.title}` }),
+    make('div', { className: 'title' }, make('h3', { textContent: `${job.company}: ${job.title}` }), job.score && make('span', { className: job.score >= 85 ? 'fit high' : 'fit', textContent: `${job.score}% fit`, title: 'How many of the skills named in the posting are on your resume' })),
     facts.filter(Boolean).map((fact) => make('p', { className: 'soft', textContent: fact })),
     job.note && make('p', { className: 'soft warn', textContent: job.note }),
     make('div', { className: 'row' }, buttons, make('a', { href: job.url, target: '_blank', rel: 'noreferrer', textContent: 'Open job' })))

@@ -15,13 +15,27 @@ export function toText(html = '') {
     .trim()
 }
 
+/** The site wants fewer visits. The only right answer is to stop and come back later. */
+export class SlowDown extends Error {}
+
+/** Workday companies share servers, such as wd1 or wd5, and a limit reached at one counts for all of them. */
+export const workdayServers = (url) => new URL(url).host.match(/\.(wd\d+\.myworkday(jobs|site)\.com)$/)?.[1] ?? null
+
+export const pace = { workdayMs: 3000 }
+let lastWorkday = 0
+
 async function json(url, body) {
+  if (workdayServers(url)) {
+    await sleep(Math.max(0, lastWorkday + pace.workdayMs - Date.now()))
+    lastWorkday = Date.now()
+  }
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
     headers: { accept: 'application/json', ...(body && { 'content-type': 'application/json' }) },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   })
+  if (response.status === 429 || response.headers.get('cf-mitigated') === 'challenge') throw new SlowDown(`${new URL(url).host} asked for fewer visits`)
   if (!response.ok) throw new Error(`${response.status} from ${new URL(url).host}`)
   return response.json()
 }
@@ -100,19 +114,16 @@ export async function readBoard(source, { titles = [], maxAge = Infinity, wanted
   if (type === 'workday') {
     const place = workdayParts(source.url)
     const found = new Map()
-    // A search for "Software Engineer" already finds "Senior Software Engineer".
-    const searches = titles.filter((title) => !titles.some((other) => other !== title && title.toLowerCase().includes(other.toLowerCase())))
-    for (const searchText of searches) {
-      const page = await json(`${place.origin}/wday/cxs/${place.tenant}/${place.site}/jobs`, { appliedFacets: {}, limit: 20, offset: 0, searchText })
-      for (const row of page.jobPostings ?? []) if (row.externalPath) found.set(row.externalPath, row)
-      await sleep(250)
-    }
+    // One search for each company keeps the number of visits low. "Software Engineer" also finds "Senior Software Engineer".
+    const covers = (title) => titles.filter((other) => other.toLowerCase().includes(title.toLowerCase())).length
+    const searchText = [...titles].sort((a, b) => covers(b) - covers(a))[0] ?? ''
+    const page = await json(`${place.origin}/wday/cxs/${place.tenant}/${place.site}/jobs`, { appliedFacets: {}, limit: 20, offset: 0, searchText })
+    for (const row of page.jobPostings ?? []) if (row.externalPath) found.set(row.externalPath, row)
     const jobs = []
     for (const [path, row] of found) {
       if (Number(row.postedOn?.match(/(\d+)\+? days? ago/i)?.[1] ?? 0) > maxAge) continue
       if (!wanted(row.title) || known(`workday:${place.tenant}:${row.bulletFields?.[0]}`)) continue
       jobs.push(await workdayDetail(place, path.replace(/^\//, ''), company))
-      await sleep(250)
     }
     return jobs
   }

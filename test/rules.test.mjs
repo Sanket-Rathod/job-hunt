@@ -269,3 +269,27 @@ test('paying for the move yourself is answered only when you said so', () => {
   assert.deepEqual(known('Would you require relocation assistance?', who), { yes: false })
   assert.equal(known('Are you able to relocate at your own expense?', { willing_to_relocate: true }), null)
 })
+
+test('"any employer" is answered only from its own setting', () => {
+  const who = (any_employer) => ({ work: { country: 'United States', authorized: true, needs_sponsorship: true, any_employer } })
+  const question = 'Are you authorized to work lawfully in the United States for any employer?*'
+  assert.equal(known(question, who()), null)
+  assert.deepEqual(known(question, who(true)), { yes: true })
+  assert.deepEqual(known(question, who(false)), { yes: false })
+  assert.deepEqual(known('Are you authorized to work for any employer in the US without sponsorship?', who(true)), { yes: false })
+})
+
+test('a sentence in front of the sponsorship question does not hide it', () => {
+  const work = { country: 'United States', authorized: true, needs_sponsorship: true }
+  const question = 'Acme may agree to sponsor individuals to obtain work authorization (such as H-1B, TN or O-1 visa status). Will you now or in the future require sponsorship from Acme to maintain your work authorization in the U.S.?'
+  assert.deepEqual(known(question, { work }), { yes: true })
+  assert.deepEqual(known(question, { work: { ...work, needs_sponsorship: false } }), { yes: false })
+  assert.equal(known('Are you a citizen? We may sponsor. Will you now need sponsorship?', { work }), null)
+})
+
+test('a company named like a skill does not count as that skill', () => {
+  const job = { title: 'Software Engineer', location: 'Remote', description: 'Lambda builds things. You know Node.js.' }
+  const asked = (company) => { const { matched, missing } = judge({ ...job, company }, profile, resumeText); return [...matched, ...missing] }
+  assert.equal(asked('Lambda').includes('Lambda'), false)
+  assert.equal(asked('Acme').includes('Lambda'), true)
+})

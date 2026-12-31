@@ -21,6 +21,7 @@ years_experience: 5
 work:
   country: United States        # the country the two answers below are about
   authorized: true              # may you work there today?
+  # any_employer: true          # may you work for any employer? Leave it out to be asked each time
   needs_sponsorship: false      # will you need visa sponsorship now or later?
   note: ""                      # optional, added when the answer is a text box
 

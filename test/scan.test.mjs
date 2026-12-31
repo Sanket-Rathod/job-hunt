@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+
+const home = mkdtempSync(join(tmpdir(), 'job-hunt-'))
+process.env.JOB_HUNT_HOME = home
+const { scan } = await import('../src/cli.mjs')
+const { pace, workdayServers } = await import('../src/sources.mjs')
+
+test('Workday is read gently and left alone when it asks for fewer visits', async () => {
+  for (const folder of ['private', 'data']) mkdirSync(join(home, folder))
+  writeFileSync(join(home, 'private', 'profile.yml'), 'name: Alex Example\nemail: a@b.co\nphone: "1"\ncountry: United States\nsearch: { titles: [Senior Software Engineer, Software Engineer, Backend Engineer], max_age_days: 1, min_score: 0 }\n')
+  writeFileSync(join(home, 'private', 'resume.md'), readFileSync(new URL('../templates/resume.md', import.meta.url)))
+  writeFileSync(join(home, 'private', 'sources.yml'), `sources:\n${['one.wd1', 'two.wd1', 'three.wd1', 'four.wd5'].map((name) => `  - { type: workday, url: "https://${name}.myworkdayjobs.com/Jobs", company: ${name.split('.')[0]} }`).join('\n')}\n`)
+  const old = new Date(Date.now() - 3 * 864e5).toISOString()
+  writeFileSync(join(home, 'data', 'jobs.json'), JSON.stringify({ kept: { id: 'kept', company: 'Acme', title: 'Software Engineer', location: 'Austin, TX', url: 'https://example.com', status: 'new', fit: true, score: 90, postedAt: old, foundAt: new Date().toISOString(), description: 'Node.js' } }))
+  const visits = []
+  const real = globalThis.fetch
+  let refuse = true
+  pace.workdayMs = 5
+  globalThis.fetch = async (url, options) => {
+    const { host } = new URL(url)
+    visits.push({ host, search: options.body && JSON.parse(options.body).searchText })
+    if (refuse && host.startsWith('two.')) return new Response('<html>', { status: 429 })
+    return Response.json({ jobPostings: [] })
+  }
+  const said = []
+  try {
+    await scan((line) => said.push(line))
+    assert.deepEqual(visits, ['one.wd1', 'two.wd1', 'four.wd5'].map((name) => ({ host: `${name}.myworkdayjobs.com`, search: 'Software Engineer' })))
+    assert.match(said.join('\n'), /2 Workday boards were not read/)
+    const memo = () => JSON.parse(readFileSync(join(home, 'data', 'scans.json'), 'utf8'))
+    assert.deepEqual(Object.keys(memo().boards).map((url) => new URL(url).host.split('.')[0]), ['one', 'four'])
+    // A job found under a wider age rule stays until the person decides.
+    assert.equal(JSON.parse(readFileSync(join(home, 'data', 'jobs.json'), 'utf8')).kept.status, 'new')
+
+    refuse = false
+    visits.length = 0
+    await scan(() => {})
+    assert.deepEqual(visits.map(({ host }) => host.split('.')[0]), ['four'])
+
+    writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ ...memo(), paused: { 'wd1.myworkdayjobs.com': Date.now() - 1 } }))
+    visits.length = 0
+    await scan(() => {})
+    assert.equal(visits.length, 4)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test('companies on the same Workday servers are recognised', () => {
+  assert.equal(workdayServers('https://acme.wd5.myworkdayjobs.com/Jobs'), 'wd5.myworkdayjobs.com')
+  assert.equal(workdayServers('https://boards-api.greenhouse.io/v1'), null)
+})
