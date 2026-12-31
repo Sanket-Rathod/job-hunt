@@ -10,7 +10,7 @@ import { parsePoints, tailorDocx } from './docx.mjs'
 import { judge, payRange, titleWanted } from './match.mjs'
 import { onePagePdf } from './pdf.mjs'
 import { parseResume, tailor, writePdf } from './resume.mjs'
-import { readBoard, readUrl } from './sources.mjs'
+import { readBoard, readUrl, SlowDown, workdayServers } from './sources.mjs'
 import { companyKey, openSponsors, sponsorBoards, sponsorProblem, sponsorRules, updateSponsors } from './sponsors.mjs'
 import { at, giveWay, Jobs, lock, readJson, readYaml, ROOT, sleep, takeTurn, writeJson } from './store.mjs'
 
@@ -100,6 +100,8 @@ function consider(jobs, job, profile, resumeText, sponsors) {
   return verdict
 }
 
+const PAUSE = 4 * 3600000
+
 export async function scan(log = console.log, stopped = () => false) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
@@ -111,8 +113,8 @@ export async function scan(log = console.log, stopped = () => false) {
   const memo = readJson(at('data', 'scans.json'), { boards: {} })
   for (const job of jobs.list('new', 'rejected', 'needs-answer')) {
     if (job.status === 'rejected') memo.rulesKey !== rulesKey && delete jobs.all[job.id]
-    // A job is judged by its age when it was found, so waiting for your answer does not remove it.
-    else Object.assign(job, assess(job, profile, resumeText, sponsors, new Date(job.foundAt)))
+    // Its age was fine when it was found, so waiting for you does not remove it.
+    else Object.assign(job, assess(job, { ...profile, search: { ...profile.search, max_age_days: 0 } }, resumeText, sponsors))
     if (jobs.all[job.id] && !job.fit) job.status = 'rejected'
   }
   // Do not keep asking about jobs that no longer fit.
@@ -122,15 +124,27 @@ export async function scan(log = console.log, stopped = () => false) {
   memo.rulesKey = rulesKey
   const mine = readYaml(at('private', 'sources.yml')).sources ?? []
   const place = (source) => source.url || `${source.type}:${source.board}`
-  const extra = rules.required ? sponsorBoards(sponsors, profile).filter((source) => !mine.some((own) => place(own) === place(source))) : []
+  // Servers that asked for fewer visits are left alone for a while. Their boards keep their place in line.
+  const paused = Object.fromEntries(Object.entries(memo.paused ?? {}).filter(([, until]) => until > Date.now()))
+  memo.paused = paused
+  const servers = (source) => (source.type === 'workday' ? workdayServers(source.url) ?? source.url : null)
+  const resting = (source) => Boolean(servers(source)) && paused[servers(source)] > Date.now()
+  const every = rules.required ? sponsorBoards(sponsors, profile).filter((source) => !mine.some((own) => place(own) === place(source))) : []
+  const extra = every.filter((source) => !resting(source))
   // Boards not read for the longest time come first, so repeated scans cover all of them.
   extra.sort((a, b) => (memo.boards[place(a)] ?? 0) - (memo.boards[place(b)] ?? 0))
   const useful = rules.required ? mine.filter((source) => !source.company || source.big || !sponsorProblem(sponsors.find(source.company), rules)) : mine
   const sources = [...useful, ...extra.slice(0, rules.boards_per_scan)]
   if (extra.length) log(`Reading ${useful.length} of your boards and ${sources.length - useful.length} of ${extra.length} sponsor boards.`)
   let fits = 0
+  let left = every.length - extra.length
+  let failed = 0
   for (const [index, source] of sources.entries()) {
     const name = source.company || source.board || source.url
+    if (resting(source)) {
+      left++
+      continue
+    }
     try {
       const found = await readBoard(source, { titles: profile.search.titles, maxAge: profile.search.max_age_days, wanted: (title) => titleWanted(title, profile.search), known: (id) => Boolean(jobs.all[id]) })
       // Titles that never match are not stored: big boards would fill the history with noise.
@@ -138,6 +152,14 @@ export async function scan(log = console.log, stopped = () => false) {
       fits += good
       if (good || !extra.length || index % 25 === 24) log(`[${index + 1}/${sources.length}] ${name}: ${found.length} read, ${good} new fit`)
     } catch (error) {
+      if (error instanceof SlowDown && servers(source)) {
+        paused[servers(source)] = Date.now() + PAUSE
+        left++
+        log(`[${index + 1}/${sources.length}] ${servers(source)} asked for fewer visits, so its boards wait for a later search.`)
+        writeJson(at('data', 'scans.json'), memo)
+        continue
+      }
+      failed++
       if (!extra.length) log(`[${index + 1}/${sources.length}] ${name}: skipped (${error.message})`)
     }
     memo.boards[place(source)] = Date.now()
@@ -148,6 +170,8 @@ export async function scan(log = console.log, stopped = () => false) {
     await sleep(200)
   }
   await prepare(jobs, profile, resumeText)
+  if (left) log(`\n${left} Workday boards were not read, because Workday asked for fewer visits. They go first next time.`)
+  if (failed) log(`${failed} boards could not be read.`)
   log(`\n${fits} new matching job${fits === 1 ? '' : 's'}.`)
 }
 
@@ -261,7 +285,7 @@ async function prepare(jobs, profile, resumeText) {
   }
 }
 
-function moveToApplied(job) {
+export function moveToApplied(job) {
   const from = jobFolder(job)
   if (!existsSync(from)) return
   mkdirSync(at('Applied'), { recursive: true })
@@ -340,7 +364,8 @@ export async function run(args, { accounts = false, io: given, jobId, approved =
         say(`\nReached today's limit of ${limits.per_day} applications.`)
         break
       }
-      if (!practice && jobs.list(...DONE, ...(approved ? [] : ['review'])).filter((other) => sameCompany(other, job)).length >= limits.per_company) {
+      // A job the person picked is their own decision.
+      if (!practice && !jobId && jobs.list(...DONE, ...(approved ? [] : ['review'])).filter((other) => sameCompany(other, job)).length >= limits.per_company) {
         jobs.set(job.id, { status: 'skipped', note: `Already applied to ${limits.per_company} jobs at this company.` })
         continue
       }

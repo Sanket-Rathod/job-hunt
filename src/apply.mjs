@@ -128,6 +128,7 @@ async function assist(page, job, context) {
     if (choice === 's' || choice === null) return { status: 'waiting', note: 'Not finished.' }
     // The form may have opened in a new tab or inside a frame.
     const active = page.context().pages().at(-1)
+    if (!active) return { status: 'waiting', note: 'The browser window was closed before the form was filled in.' }
     for (const frame of active.frames()) {
       if (!(await frame.evaluate(readPage).catch(() => [])).length) continue
       if (await frame.locator('input[type="password"]').filter({ visible: true }).count()) continue
@@ -152,6 +153,6 @@ export async function applyTo(browser, job, context) {
     // Also after a problem, so the picture always shows where it stopped.
     if (context.picturePath) await page.screenshot({ path: context.picturePath, fullPage: true, timeout: 10000 }).catch(() => {})
     // Closing the only tab would close Chrome.
-    await (browser.pages().length > 1 ? page.close() : page.goto('about:blank')).catch(() => {})
+    if (browser.pages().length) await (browser.pages().length > 1 ? page.close() : page.goto('about:blank')).catch(() => {})
   }
 }

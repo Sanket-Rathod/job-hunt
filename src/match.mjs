@@ -28,6 +28,18 @@ export function yearsRequired(text) {
   return years.length ? Math.max(...years.filter((year) => year <= 20), 0) : 0
 }
 
+const LANGUAGES = ['JavaScript', 'TypeScript', 'Python', 'Java', 'Kotlin', 'Scala', 'Go', 'Golang', 'Rust', 'C++', 'C#', 'Ruby', 'PHP', 'Swift', 'Node.js']
+
+/** "5 years using C++" rules a job out for someone without them. "Python, Go or C++" does not, because another language is enough. */
+export function yearsLacking(text, skills = []) {
+  for (const line of text.split(/\n|(?<=[.;]) /)) {
+    if (!/\b([2-9]|1\d)\s*(\+|plus)?\s*(years|yrs)\b/i.test(line)) continue
+    const lacking = skills.find((skill) => hasTerm(line, skill))
+    if (lacking && (!LANGUAGES.includes(lacking) || !LANGUAGES.some((other) => !skills.includes(other) && hasTerm(line, other)))) return lacking
+  }
+  return null
+}
+
 export function topSalary(text = '') {
   const amounts = [...text.matchAll(/\$\s?(\d{2,3}(?:,\d{3})|\d{5,6}|\d{2,3}(?:\.\d+)?\s?[kK])/g)]
     .map((match) => (/[kK]/.test(match[1]) ? parseFloat(match[1]) * 1000 : Number(match[1].replace(/,/g, ''))))
@@ -70,6 +82,9 @@ export const titleWanted = (title, search) =>
 // Some sites give only a day. Count from the end of that day, so today's jobs are not lost.
 const postedBy = (when) => new Date(when).getTime() + (/^\d{4}-\d\d-\d\d(T0[0-8]:00:00(\.000)?Z)?$/.test(when) ? 864e5 : 0)
 
+/** The skills a posting names. A company called Lambda is not asking for AWS Lambda each time it says its name. */
+export const skillsAsked = (job) => techIn(`${job.title}\n${job.description ?? ''}`).filter((term) => term.toLowerCase() !== String(job.company ?? '').toLowerCase())
+
 /** Decide whether a job fits. Fixed rules only, so the same job always gets the same score. */
 export function judge(job, profile, resumeText, now = Date.now()) {
   const search = profile.search ?? {}
@@ -82,9 +97,11 @@ export function judge(job, profile, resumeText, now = Date.now()) {
   if (profile.work?.needs_sponsorship && NO_SPONSOR.some((rule) => rule.test(text))) return no('posting rules out visa sponsorship')
   const years = yearsRequired(text)
   if (profile.years_experience && years > profile.years_experience + 1) return no(`asks for ${years}+ years`)
+  const lacking = yearsLacking(text, search.no_years_in)
+  if (lacking) return no(`asks for years of ${lacking}`)
   const pay = topSalary(job.salary || job.description)
   if (search.min_salary && pay && pay < search.min_salary) return no(`pays up to $${pay.toLocaleString('en-US')}`)
-  const asked = techIn(text)
+  const asked = skillsAsked(job)
   const mine = new Set(techIn(resumeText))
   const matched = asked.filter((term) => mine.has(term))
   const missing = asked.filter((term) => !mine.has(term))

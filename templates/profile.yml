@@ -21,6 +21,7 @@ years_experience: 5
 work:
   country: United States        # the country the two answers below are about
   authorized: true              # may you work there today?
+  # any_employer: true          # may you work for any employer? Leave it out to be asked each time
   needs_sponsorship: false      # will you need visa sponsorship now or later?
   note: ""                      # optional, added when the answer is a text box
 
@@ -37,6 +38,7 @@ heard_from: []                  # for "How did you hear about us?", such as [Car
 # Voluntary questions. "decline" picks the option not to say.
 # Leave out what you want to be asked about.
 #family:
+#  coworkers: "no"      # no friends or relatives at the companies you apply to
 #  spouse: "no"
 #  government: "no"      # no relative works or worked in government
 
@@ -66,6 +68,7 @@ search:
   locations: [United States, USA, Remote] # add "Anywhere in the US" to accept every US city
   max_age_days: 14              # 1 = only jobs posted in the last 24 hours
   min_salary: 0
+  no_years_in: [] # skills a posting may not ask years of, such as [C++]
   min_score: 65
 
 # Optional: only companies with recent H-1B filings. Run "npm start sponsors" first.

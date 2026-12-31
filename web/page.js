@@ -44,15 +44,18 @@ function jobCard(job, buttons) {
     [job.location, job.salary].filter(Boolean).join(' | '),
     job.wage && `Likely wage level ${job.wage.level} of 4 (level 4 starts at ${money(job.wage.levelFour)} in ${job.wage.county})`,
     job.sponsor && `${job.sponsor.filings} software H-1B filings in the last year, ${job.sponsor.fresh} for new hires`,
+    job.matched?.length && `Skills you have: ${job.matched.join(', ')}`,
+    job.gaps?.length && `Asked for, not on your resume: ${job.gaps.join(', ')}`,
     job.submittedAt && `Sent ${new Date(job.submittedAt).toLocaleString()}`,
   ]
   return make('article', { className: 'card' },
-    make('h3', { textContent: `${job.company}: ${job.title}` }),
+    make('div', { className: 'title' }, make('h3', { textContent: `${job.company}: ${job.title}` }), job.score && make('span', { className: job.score >= 85 ? 'fit high' : 'fit', textContent: `${job.score}% fit`, title: 'How many of the skills named in the posting are on your resume' })),
     facts.filter(Boolean).map((fact) => make('p', { className: 'soft', textContent: fact })),
     job.note && make('p', { className: 'soft warn', textContent: job.note }),
     make('div', { className: 'row' }, buttons, make('a', { href: job.url, target: '_blank', rel: 'noreferrer', textContent: 'Open job' })))
 }
 const button = (text, click, main) => make('button', { textContent: text, onclick: click, className: main ? 'main' : '' })
+const own = (job) => [button('Apply in my browser', () => call('own', { id: job.id }), true), button('I sent it', () => call('sent', { id: job.id }))]
 const folder = (job) => job.folder && button('Resume folder', () => call('folder', { id: job.id }))
 const nothing = (text) => make('p', { className: 'card soft', textContent: text })
 const HELP = { 'needs-answer': 'Needs an answer. See Questions.', 'needs-code': 'Needs the code from your email.', 'needs-signin': 'Needs you to sign in.', blocked: 'The site showed a human check.', unconfirmed: 'May have been sent. Check your email before applying again.', failed: 'Did not work.' }
@@ -93,7 +96,7 @@ function loginCard() {
 }
 
 const tabs = {
-  waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find jobs and fill them in".')]) },
+  waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [...(job.own ? own(job) : [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true)]), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find jobs and fill them in".')]) },
   review: {
     name: () => `Review (${state.review.length})`,
     draw: () => (state.review.length ? state.review.map((job) => {

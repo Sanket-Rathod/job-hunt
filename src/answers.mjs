@@ -12,19 +12,24 @@ const personal = (value) => (Array.isArray(value) ? { text: String(value[0]), an
  * so any wording that is not clearly one single question returns null (= ask).
  */
 function workPermission(q, work = {}) {
+  // "We may sponsor visas. Will you require sponsorship?" The sentence in front does not change the question.
+  const [, last] = q.match(/^[^?]*[.!)] ((?:will|do|would) you (?:now|currently|in the future)\b[^.?!]*\bsponsor[^?]*\??)[ *]*$/) ?? []
+  if (last) return workPermission(last, work)
   const sponsor = /sponsor|h-?1b|visa/.test(q)
   const authorized = /(authori[sz]ed|eligible|right|permitted|legally able|authori[sz]ation) (to|for) (lawfully |legally )?(work|employment)|work authori[sz]ation/.test(q)
   if (!sponsor && !authorized) return undefined
   if (COUNTRIES.test(q) && !/^(united states|usa?)$/i.test(work.country ?? '')) return null
   if (COUNTRIES.test(q.replace(/united states|u\.?s\.?a?\b/g, ''))) return null
   if (work.authorized === undefined || work.needs_sponsorship === undefined) return null
-  if (/what|which|describe|explain|status|type of|if (yes|so|no)|any employer|permanent|unrestricted|citizen|(that|this|which|your|the) country|country (you|in)|(company|employer) support/.test(q)) return null
+  if (/what|which|describe|explain|status|type of|if (yes|so|no)|permanent|unrestricted|citizen|(that|this|which|your|the) country|country (you|in)|(company|employer) support/.test(q)) return null
+  // Some permits are tied to one employer, so this needs its own answer.
+  if (/any employer/.test(q) && typeof work.any_employer !== 'boolean') return null
   if (/without/.test(q) && sponsor) return yes(work.authorized && !work.needs_sponsorship)
   // "Do you now or will you in the future require sponsorship for work authorization" is one question.
   const single = /^(do|will|would) you\b.*\b(require|need)\b.*sponsor/.test(q) && !/\b(and|or) (are|do|have|can) you\b|\?.*\?/.test(q)
   if (sponsor && authorized && !single) return null
   if (sponsor) return /\bnot (need|require)/.test(q) ? null : /(require|need|request|sponsor)/.test(q) ? yes(work.needs_sponsorship) : null
-  return /\bnot\b/.test(q) ? null : yes(work.authorized)
+  return /\bnot\b/.test(q) ? null : yes(/any employer/.test(q) ? work.authorized && work.any_employer : work.authorized)
 }
 
 /** The street only: the city, state and ZIP code have their own boxes. */
@@ -64,9 +69,11 @@ const GOVERNMENT = /\b(government|public official|public office|politically expo
 
 /** Questions about relatives in government, and about a spouse. Anything worded another way is asked. */
 function family(q, profile) {
-  const { spouse, government } = profile.family ?? {}
+  const { spouse, government, coworkers } = profile.family ?? {}
   const no = (value) => value === false || /^no$/i.test(value ?? '')
   if (!/^(are|is|do|does|did|have|has|was|were)\b/.test(q) || /\b(not|none|neither|nor|certify|confirm|acknowledge|agree)\b|n't/.test(q)) return null
+  // Friends or relatives at the company. Your own past there is another question.
+  if (/\b(friends?|relatives?|family members?)\b/.test(q) && /\b(employed|works?|working|employees?)\b/.test(q) && !GOVERNMENT.test(q) && !/\byou or\b|refer|worked/.test(q) && no(coworkers)) return { yes: false }
   if (GOVERNMENT.test(q) && RELATIVES.test(q)) {
     // "You or a relative" is also about you, so it needs a resume that lists every employer.
     return no(government) && (!/\byou\b(?! have\b)/.test(q.replace(/^do you have/, '')) || profile.resume_lists_every_employer === true) ? { yes: false } : null
