@@ -77,6 +77,19 @@ export function known(question, profile) {
 
 const PLACES = [/linkedin/, /career|jobs? (page|site)/, /^((the|our|your|their|company|corporate|employer)('s)? )*(web ?site|web ?page|site)\b|company (web ?site|site)/]
 
+/** "Are you local, open to relocating, or neither?" Returns the option for someone who will move, or null to ask. */
+export function relocation(question, options, profile, job = {}) {
+  if (profile.willing_to_relocate !== true) return null
+  const all = norm([question, ...options].join(' '))
+  if (!/relocat|local to|located in|based in|on-?site|in[- ]person|hybrid/.test(norm(question)) || COUNTRIES.test(all)) return null
+  // Someone who may already live near the job has to choose for themselves.
+  const near = [profile.city, profile.state_name].filter(Boolean).map(norm)
+  const place = norm(job.location)
+  if (near.some((name) => all.includes(name) || place.includes(name)) || (profile.state && new RegExp(`\\b${profile.state}\\b`).test([job.location, question, ...options].join(' '))) || /bay area|san francisco|\bsf\b/.test(all)) return null
+  const open = options.filter((option) => /\b(open|willing|able|happy|plan(ning)?|ready) to (relocat|mov)/i.test(option) && !/\bnot\b|n't|\bno\b|unless|only|assist|expense|cost|package|within|weeks|months|immediately/i.test(option))
+  return open.length === 1 ? open[0] : null
+}
+
 /** Choose the option that says the same thing. Unclear or qualified options return null. */
 export function pick(options, answer) {
   if (!answer) return null

@@ -46,8 +46,21 @@ export function payRange(text = '') {
 }
 
 const ABROAD = /\b(canada|toronto|vancouver|montreal|ontario|united kingdom|uk|london|ireland|dublin|germany|berlin|munich|france|paris|spain|madrid|barcelona|portugal|lisbon|netherlands|amsterdam|poland|warsaw|krakow|romania|sweden|stockholm|denmark|copenhagen|norway|finland|switzerland|zurich|italy|greece|athens|israel|tel aviv|india|bangalore|bengaluru|hyderabad|pune|mumbai|gurgaon|chennai|singapore|japan|tokyo|korea|seoul|china|shanghai|taiwan|philippines|manila|vietnam|australia|sydney|melbourne|new zealand|mexico|brazil|s[aã]o paulo|argentina|colombia|chile|costa rica|emea|apac|europe|latam|africa|dubai|uae)\b/i
-const IN_US = /\b(United States|USA|U\.S\.|US)\b|,\s*(A[LKZR]|C[OT]|DE|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])\b/
-export const abroad = (location = '') => ABROAD.test(location) && !IN_US.test(location)
+const IN_US = /\b(United States|USA|U\.S\.|US)\b|,\s*(A[LKZR]|C[AOT]|DE|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])\b/
+const STATE_NAMES = /(?<!\bwest )\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|San Francisco|Bay Area|Los Angeles|San Diego|Seattle|Chicago|Boston|Austin|Dallas|Houston|Denver|Atlanta|Miami|Philadelphia|Phoenix|NYC)\b/i
+// "Bengaluru, IN" is India, "Berlin, DE" is Germany and "Toronto, CA" is Canada, not US states.
+const COUNTRY_CODE = /\b(bangalore|bengaluru|hyderabad|pune|mumbai|gurgaon|gurugram|noida|delhi|chennai|kolkata), IN\b|\b(berlin|munich|hamburg|frankfurt|cologne), DE\b|\b(toronto|vancouver|montreal|ottawa|calgary|ontario|quebec|alberta|british columbia), CA\b|\btbilisi\b/i
+// Every country by name, except the ones that share a name with a US place.
+const regions = new Intl.DisplayNames(['en'], { type: 'region' })
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+const COUNTRY_NAMES = LETTERS.flatMap((a) => LETTERS.map((b) => a + b))
+  .filter((code) => !['US', 'UM', 'PR', 'GU', 'VI', 'AS', 'MP', 'GE', 'JE', 'ZZ'].includes(code) && regions.of(code) !== code)
+  .map((code) => escape(regions.of(code)))
+const COUNTRY = new RegExp(`(?<!\\p{L})(${[...COUNTRY_NAMES, 'Turkey', 'Czech Republic'].join('|')})(?!\\p{L})`, 'iu')
+const usPlace = (location) => !COUNTRY_CODE.test(location) && (IN_US.test(location) || STATE_NAMES.test(location))
+export const abroad = (location = '') => COUNTRY_CODE.test(location) || ((ABROAD.test(location) || COUNTRY.test(location)) && !usPlace(location))
+const ANYWHERE = /^anywhere in the (us|usa|united states)$/i
+const placeWanted = (location, places) => places.some((place) => (ANYWHERE.test(place) ? usPlace(location) : hasTerm(location, place)))
 
 export const titleWanted = (title, search) =>
   (search.titles ?? []).some((term) => hasTerm(title, term)) && !(search.exclude_titles ?? []).some((term) => hasTerm(title, term))
@@ -61,7 +74,7 @@ export function judge(job, profile, resumeText, now = Date.now()) {
   const text = `${job.title}\n${job.description ?? ''}`
   const no = (reason) => ({ fit: false, score: 0, reason })
   if (!titleWanted(job.title, search)) return no('job title is not one you want')
-  if (job.location && search.locations?.length && !search.locations.some((place) => hasTerm(job.location, place))) return no(`location: ${job.location}`)
+  if (job.location && search.locations?.length && !placeWanted(job.location, search.locations)) return no(`location: ${job.location}`)
   if (/^(united states|usa?)$/i.test(profile.country ?? '') && abroad(job.location)) return no(`location: ${job.location}`)
   if (search.max_age_days && job.postedAt && now - postedBy(job.postedAt) > search.max_age_days * 864e5) return no(`older than ${search.max_age_days} days`)
   if (profile.work?.needs_sponsorship && NO_SPONSOR.some((rule) => rule.test(text))) return no('posting rules out visa sponsorship')
