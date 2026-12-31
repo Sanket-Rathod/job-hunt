@@ -293,3 +293,18 @@ test('a company named like a skill does not count as that skill', () => {
   assert.equal(asked('Lambda').includes('Lambda'), false)
   assert.equal(asked('Acme').includes('Lambda'), true)
 })
+
+test('friends or relatives at the company', () => {
+  const question = 'Do you have any friends or relatives currently employed at Acme?*'
+  assert.deepEqual(known(question, { family: { coworkers: 'no' } }), { yes: false })
+  assert.equal(known(question, {}), null)
+  assert.equal(known('Have you or a relative worked for Acme?', { family: { coworkers: 'no' } }), null)
+})
+
+test('years of a skill you lack rule a job out, unless another language is enough', async () => {
+  const { yearsLacking } = await import('../src/match.mjs')
+  assert.equal(yearsLacking('5 years of experience with software development using C++.', ['C++']), 'C++')
+  assert.equal(yearsLacking('5 years of experience in one or more languages (Python, Go, C++, or Java).', ['C++']), null)
+  assert.equal(yearsLacking('5 years of experience with Python.\nC++ is a plus.', ['C++']), null)
+  assert.equal(yearsLacking('5 years using C++.'), null)
+})

@@ -129,6 +129,11 @@ test('assisted sites: fills a form inside a frame and leaves Submit to the perso
   assert.match(said.join(), /Filled 5 answers/)
 })
 
+test('assisted sites: a closed window is not an error', async () => {
+  const { result } = await go('framed', { ats: 'other', menu: async () => { const spare = browser.pages; browser.pages = () => []; setTimeout(() => (browser.pages = spare), 300); return '' } })
+  assert.equal(result.status, 'waiting', JSON.stringify(result))
+})
+
 test('Workday layout: waits for sign-in, fills each page from the resume, submits once', async () => {
   const { result, asked, sent } = await go('workday')
   assert.equal(result.status, 'applied', JSON.stringify(result))

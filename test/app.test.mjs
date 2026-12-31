@@ -90,6 +90,17 @@ test('questions the details can answer are not asked again', async () => {
   writeJson(questionsFile, saved[1])
 })
 
+test('only a Google job can be marked as sent by hand', async () => {
+  const file = join(home, 'data', 'jobs.json')
+  const before = readFileSync(file, 'utf8')
+  writeFileSync(file, JSON.stringify({ g: { id: 'g', ats: 'google', company: 'Google', title: 'Engineer', status: 'new' }, h: { id: 'h', ats: 'ashby', company: 'Acme', title: 'Engineer', status: 'new' } }))
+  assert.equal((await post('/api/sent', { id: 'h' })).status, 400)
+  assert.equal((await post('/api/own', { id: 'h' })).status, 400)
+  assert.equal((await post('/api/sent', { id: 'g' })).status, 200)
+  assert.equal(read('jobs.json').g.status, 'applied')
+  writeFileSync(file, before)
+})
+
 test('a click during other work waits its turn instead of being refused', async () => {
   const { worker } = app
   const order = []

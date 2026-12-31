@@ -69,9 +69,11 @@ const GOVERNMENT = /\b(government|public official|public office|politically expo
 
 /** Questions about relatives in government, and about a spouse. Anything worded another way is asked. */
 function family(q, profile) {
-  const { spouse, government } = profile.family ?? {}
+  const { spouse, government, coworkers } = profile.family ?? {}
   const no = (value) => value === false || /^no$/i.test(value ?? '')
   if (!/^(are|is|do|does|did|have|has|was|were)\b/.test(q) || /\b(not|none|neither|nor|certify|confirm|acknowledge|agree)\b|n't/.test(q)) return null
+  // Friends or relatives at the company. Your own past there is another question.
+  if (/\b(friends?|relatives?|family members?)\b/.test(q) && /\b(employed|works?|working|employees?)\b/.test(q) && !GOVERNMENT.test(q) && !/\byou or\b|refer|worked/.test(q) && no(coworkers)) return { yes: false }
   if (GOVERNMENT.test(q) && RELATIVES.test(q)) {
     // "You or a relative" is also about you, so it needs a resume that lists every employer.
     return no(government) && (!/\byou\b(?! have\b)/.test(q.replace(/^do you have/, '')) || profile.resume_lists_every_employer === true) ? { yes: false } : null

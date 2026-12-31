@@ -285,7 +285,7 @@ async function prepare(jobs, profile, resumeText) {
   }
 }
 
-function moveToApplied(job) {
+export function moveToApplied(job) {
   const from = jobFolder(job)
   if (!existsSync(from)) return
   mkdirSync(at('Applied'), { recursive: true })
