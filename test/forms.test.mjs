@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 import { Memory } from '../src/answers.mjs'
+import { isWorkday } from '../src/login.mjs'
 import { applyTo, openBrowser } from '../src/apply.mjs'
 import { pages } from './pages.mjs'
 
@@ -141,4 +142,35 @@ test('Workday without a person present never waits or submits', async () => {
   const { result, sent } = await go('workday', { interactive: false })
   assert.equal(result.status, 'needs-signin')
   assert.equal(sent.length, 1, 'only the earlier test may have sent this form')
+})
+
+const login = (accounts = {}, trusted = () => true) => ({ email: 'a@b.co', password: 'Job-hunt-pass-1', trusted, state: () => accounts.state, remember: (_, state) => (accounts.state = state) })
+
+test('Workday with a saved password: creates the account, signs in and submits with nobody there', async () => {
+  const accounts = {}
+  const { result, sent } = await go('workday-new', { interactive: false, login: login(accounts) })
+  assert.equal(result.status, 'applied', JSON.stringify(result))
+  assert.equal(sent.length, 1)
+  assert.equal(accounts.state, 'created')
+  assert.doesNotMatch(JSON.stringify(result), /Job-hunt-pass-1/)
+})
+
+test('Workday with an older account: stops after one try and does not try again by itself', async () => {
+  const accounts = {}
+  const first = await go('workday-old', { interactive: false, login: login(accounts) })
+  assert.equal(first.result.status, 'needs-signin')
+  assert.match(first.result.note, /different password/)
+  assert.equal(accounts.state, 'wrong')
+  const said = []
+  const second = await go('workday-old', { interactive: false, login: login(accounts), say: (line) => said.push(line) })
+  assert.equal(second.result.status, 'needs-signin')
+  assert.deepEqual(said, [], 'nothing was typed the second time')
+})
+
+test('the saved password is never typed outside Workday', async () => {
+  const { result } = await go('workday-new', { interactive: false, login: login({}, isWorkday) })
+  assert.equal(result.status, 'needs-signin')
+  assert.match(result.note, /not on Workday/)
+  for (const bad of ['http://acme.wd1.myworkdayjobs.com/x', 'https://myworkdayjobs.com.evil.com/', 'https://evilmyworkdayjobs.com/']) assert.equal(isWorkday(bad), false, bad)
+  assert.equal(isWorkday('https://acme.wd1.myworkdayjobs.com/x'), true)
 })

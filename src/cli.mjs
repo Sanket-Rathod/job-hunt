@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline/promises'
 import { applyTo, HANDS_ON, openBrowser } from './apply.mjs'
 import { Memory } from './answers.mjs'
 import { draftWhy } from './draft.mjs'
+import { hasLogin, openLogin } from './login.mjs'
 import { notify, schedule } from './schedule.mjs'
 import { parsePoints, tailorDocx } from './docx.mjs'
 import { judge, payRange, titleWanted } from './match.mjs'
@@ -42,7 +43,8 @@ const option = (args, name) => (args.includes(`--${name}`) ? args[args.indexOf(`
 const safe = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)
 const localDay = (value) => new Date(value).toLocaleDateString('en-CA')
 export const queue = (jobs) => jobs.list('new').filter((job) => job.fit).sort((a, b) => (b.rank ?? b.score) - (a.rank ?? a.score) || a.id.localeCompare(b.id))
-export const needsAccount = (job) => job.ats === 'workday' || HANDS_ON.includes(job.ats)
+/** Workday runs by itself once a password is saved. */
+export const needsAccount = (job) => (job.ats === 'workday' && !hasLogin()) || HANDS_ON.includes(job.ats)
 const DONE = ['applied', 'unconfirmed', 'submitting']
 
 export function load() {
@@ -313,6 +315,8 @@ export async function run(args, { accounts = false, io: given, jobId } = {}) {
       let submitting = false
       const result = await applyTo(browser, job, {
         job, profile: pay ? { ...profile, salary_expectation: String(pay.amount) } : profile, memory, resume: tailored, resumePath, interactive,
+        // The password is read only for a Workday job. "chosen" means you clicked this one job and are there to help.
+        login: job.ats === 'workday' ? openLogin() : null, chosen: Boolean(jobId) && interactive,
         submit: !practice,
         say,
         picturePath: join(folder, 'last-page.png'),

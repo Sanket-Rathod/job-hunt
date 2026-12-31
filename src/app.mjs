@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
+import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
 import { resumeFolder, load, needsAccount, openMemory, queue, retryable, run, scan } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { at, Jobs, lock, readJson, ROOT, writeJson } from './store.mjs'
@@ -140,6 +141,7 @@ const actions = (worker) => ({
     writeJson(at('data', 'questions.json'), readJson(at('data', 'questions.json'), []).filter((row) => row.jobId !== id))
   },
   details: saveDetails,
+  login: ({ password }) => (password === null ? forgetLogin() : saveLogin(load().profile.email, password)),
   points: ({ text }) => writeFileSync(NOTES(), String(text).slice(0, 200000), { mode: 0o600 }),
   schedule: ({ times }) => schedule(String(times).trim() ? [times] : ['off'], () => {}),
   folder: ({ id }) => {
@@ -167,7 +169,7 @@ export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
           const jobs = new Jobs()
           const { done, ...prompt } = worker.prompt ?? {}
           return send(200, {
-            busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(),
+            busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(), login: hasLogin(),
             waiting: queue(jobs).map(view), help: jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked', 'unconfirmed', 'failed').map(view),
             applied: jobs.list('applied').map(view).sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt))),
           })

@@ -17,7 +17,7 @@ If you need visa sponsorship, it can also check every company against the offici
 | Site | How it applies |
 |---|---|
 | Greenhouse, Ashby, Lever | By itself |
-| Workday | You sign in, then it fills in each page and submits |
+| Workday | By itself, after you save one password in Settings (Mac). Otherwise you sign in and it does the rest |
 | Amazon, Google, Netflix, iCIMS, others | You sign in, move between pages and submit. It fills in each page |
 
 ## Set up
