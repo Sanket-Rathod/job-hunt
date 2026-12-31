@@ -31,7 +31,7 @@ test('Workday is read gently and left alone when it asks for fewer visits', asyn
   try {
     await scan((line) => said.push(line))
     assert.deepEqual(visits, ['one.wd1', 'two.wd1', 'four.wd5'].map((name) => ({ host: `${name}.myworkdayjobs.com`, search: 'Software Engineer' })))
-    assert.match(said.join('\n'), /2 Workday boards were not read/)
+    assert.match(said.join('\n'), /2 boards were not read/)
     const memo = () => JSON.parse(readFileSync(join(home, 'data', 'scans.json'), 'utf8'))
     assert.deepEqual(Object.keys(memo().boards).map((url) => new URL(url).host.split('.')[0]), ['one', 'four'])
     // A job found under a wider age rule stays until the person decides.
@@ -72,6 +72,29 @@ test('Workday companies are read one by one when that is asked for', async () =>
     await oneWorkday(() => {})
     unlock()
     assert.equal(visits.length, 4)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test('every site gets time between requests, and rests after a refusal', async () => {
+  const boards = (type, ...names) => names.map((board) => `  - { type: ${type}, board: ${board} }`).join('\n')
+  writeFileSync(join(home, 'private', 'sources.yml'), `sources:\n${boards('greenhouse', 'a', 'b')}\n${boards('ashby', 'c', 'd')}\n`)
+  writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ boards: {} }))
+  const visits = []
+  const real = globalThis.fetch
+  pace.siteMs = 600
+  globalThis.fetch = async (url) => {
+    const { host } = new URL(url)
+    visits.push({ host, at: Date.now() })
+    return host.includes('ashby') ? new Response('', { status: 429 }) : Response.json({ jobs: [] })
+  }
+  const said = []
+  try {
+    await scan((line) => said.push(line))
+    assert.deepEqual(visits.map(({ host }) => host), ['boards-api.greenhouse.io', 'boards-api.greenhouse.io', 'api.ashbyhq.com'])
+    assert.ok(visits[1].at - visits[0].at >= 590, String(visits[1].at - visits[0].at))
+    assert.match(said.join('\n'), /ashby asked for fewer visits[\s\S]*2 boards were not read/)
   } finally {
     globalThis.fetch = real
   }

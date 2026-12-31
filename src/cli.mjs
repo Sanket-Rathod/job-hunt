@@ -129,8 +129,8 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   // Servers that asked for fewer visits are left alone for a while. Their boards keep their place in line.
   const paused = Object.fromEntries(Object.entries(memo.paused ?? {}).filter(([, until]) => until > Date.now()))
   memo.paused = paused
-  const servers = (source) => (source.type === 'workday' ? workdayServers(source.url) ?? source.url : null)
-  const resting = (source) => Boolean(servers(source)) && paused[servers(source)] > Date.now()
+  const servers = (source) => (source.type === 'workday' ? workdayServers(source.url) ?? source.url : source.type)
+  const resting = (source) => paused[servers(source)] > Date.now()
   // Workday refuses many visits in a row, so its companies can be read one by one through the day instead.
   const slowly = profile.limits?.workday_minutes > 0
   const turn = (source) => (workday ? source.type === 'workday' : !slowly || source.type !== 'workday')
@@ -159,7 +159,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
       fits += good
       if (good || workday || !extra.length || index % 25 === 24) log(`[${index + 1}/${sources.length}] ${name}: ${found.length} read, ${good} new fit`)
     } catch (error) {
-      if (error instanceof SlowDown && servers(source)) {
+      if (error instanceof SlowDown) {
         paused[servers(source)] = Date.now() + PAUSE
         left++
         log(`[${index + 1}/${sources.length}] ${servers(source)} asked for fewer visits, so its boards wait for a later search.`)
@@ -181,7 +181,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   }
   if (!workday || fits) await prepare(jobs, profile, resumeText)
   if (workday) return fits
-  if (left) log(`\n${left} Workday boards were not read, because Workday asked for fewer visits. They go first next time.`)
+  if (left) log(`\n${left} boards were not read, because their sites asked for fewer visits. They go first next time.`)
   if (failed) log(`${failed} boards could not be read.`)
   log(`\n${fits} new matching job${fits === 1 ? '' : 's'}.`)
   return fits
