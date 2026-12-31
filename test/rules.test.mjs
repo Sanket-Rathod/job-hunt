@@ -181,3 +181,26 @@ test('only a plain privacy notice is accepted for the person', () => {
   assert.equal(privacyNotice(notice, {}), null)
   for (const more of ['I agree to the privacy policy and to receive marketing emails', 'I agree to arbitration and the privacy policy', 'I consent to a background check', 'I agree to the privacy policy and to receive text messages', 'I certify that my answers are true']) assert.equal(privacyNotice(more, yes), null, more)
 })
+
+test('race and veteran answers use the wording the form offers', () => {
+  const profile = { eeo: { race: ['South Asian', 'Asian'], veteran: ['I am not a veteran', 'I am not a protected veteran', 'No'] } }
+  const race = known('Please indicate your Race / Ethnicity.', profile)
+  assert.equal(pick(['White', 'Asian (Not Hispanic or Latino) (United States of America)', 'Caucasian'], race), 'Asian (Not Hispanic or Latino) (United States of America)')
+  assert.equal(pick(['East Asian', 'South Asian'], race), 'South Asian')
+  assert.equal(pick(['White', 'East Asian'], race), null)
+  const veteran = known('Please select the veteran status which most accurately describes your status.', profile)
+  assert.equal(pick(['I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED', 'I AM NOT A VETERAN', 'DISABLED VETERAN'], veteran), 'I AM NOT A VETERAN')
+  assert.equal(pick(['I am a protected veteran', 'I am not a protected veteran'], veteran), 'I am not a protected veteran')
+  assert.equal(pick(['I identify as a veteran, just not a protected veteran', 'Disabled veteran'], veteran), null)
+})
+
+test('family questions are answered No only when they ask just that', () => {
+  const profile = { family: { spouse: 'no', government: 'no' }, resume_lists_every_employer: true }
+  const no = ['Do you have a spouse?', 'Are you married?', 'Is your spouse employed by our company?', 'Has any member of your family worked for the government?', 'Do you have any relatives who are government officials?', 'Are you or any family member a current or former government official?', 'Are you or a close associate a politically exposed person, or is a relative one?']
+  for (const question of no) assert.deepEqual(known(question, profile), { yes: false }, question)
+  const ask = ['Do you have any relatives who work at our company?', 'Are you or your spouse a customer of ours?', 'I confirm that no family member works in government', 'Are you not married?', 'Have you ever worked for the government?']
+  for (const question of ask) assert.equal(known(question, profile), null, question)
+  assert.equal(known('Do you have a spouse?', {}), null)
+  assert.equal(known('Are you or any family member a government official?', { family: { government: 'no' } }), null)
+  assert.equal(pick(['Married', 'Single', 'Divorced'], known('Marital status', profile)), 'Single')
+})

@@ -122,7 +122,7 @@ const tabs = {
     name: () => 'Settings',
     draw: () => {
       const times = make('input', { type: 'text', id: 'times', value: state.times.join(', '), placeholder: '08:00, 12:30, 17:00' })
-      const points = make('textarea', { id: 'points', placeholder: '## Company name\n- Something you built or improved, with real numbers\n- Another point' })
+      const points = make('textarea', { id: 'points', placeholder: '## Company name\n- Something you built or improved, with real numbers\n- Another point\n\n## Skills\n- AI [LLM, GenAI]: Skills you have, one group per line' })
       points.style.minHeight = '320px'
       fetch('/api/points').then((response) => response.json()).then(({ text }) => (points.value = text))
       const saved = make('span', { className: 'soft', role: 'status' })

@@ -33,10 +33,15 @@ notice_period: ""
 heard_from: []                  # for "How did you hear about us?", such as [Careers page, LinkedIn]
 
 # Voluntary questions. "decline" picks the option not to say.
+# Leave out what you want to be asked about.
+#family:
+#  spouse: "no"
+#  government: "no"      # no relative works or worked in government
+
 eeo:
   gender: decline
   hispanic: decline
-  race: decline
+  race: decline                                  # or a list, best wording first: [South Asian, Asian]
   veteran: decline
   disability: decline
   sexual_orientation: decline
@@ -50,6 +55,8 @@ education: []
 #    field: Computer Science
 #    field_as: [Computer and Information Science]   # other names for the same subject
 #    gpa: ""
+#    from: 2018                                   # first and last year, for forms that ask
+#    to: 2022
 
 search:
   titles: [Software Engineer, Backend Engineer]

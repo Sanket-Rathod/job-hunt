@@ -165,7 +165,7 @@ async function mismatches(panel, name, texts, dates) {
   for (const [label, date] of dates) {
     for (const [part, value] of DATE_PARTS(date)) {
       const box = panel.locator(`${id(`formField-${label}`)} ${id(`dateSection${part}-input`)}`).first()
-      if ((await box.count()) && (await dateValue(box)) !== Number(value)) wrong.push(`${name}: ${label === 'startDate' ? 'start' : 'end'} ${part.toLowerCase()} should be ${value}`)
+      if ((await box.count()) && (await dateValue(box)) !== Number(value)) wrong.push(`${name}: ${/^(start|first)/.test(label) ? 'start' : 'end'} ${part.toLowerCase()} should be ${value}`)
     }
   }
   return wrong
@@ -246,40 +246,62 @@ async function chooseDegree(page, panel, school) {
 }
 
 /** Field of study is a searchable list. Only the same subject is chosen; if it is not listed, the box stays empty. */
-async function chooseStudy(page, panel, school) {
+export async function chooseStudy(page, panel, school) {
   const names = [school.field, ...(school.field_as ?? [])].filter(Boolean)
   const area = panel.locator('[data-automation-id^="formField-fieldOfStudy"], [data-automation-id^="formField-field-of-study"]').first()
   if (!names.length || !(await area.count())) return
   const chosen = area.locator(id('selectedItem'))
   const menu = area.locator('button[aria-haspopup="listbox"]')
   const box = area.locator('input').first()
-  if ((await chosen.count()) || ((await menu.count()) && !/select one/i.test(await menu.first().innerText()))) return
-  if (!(await menu.count()) && !(await area.locator(id('multiSelectContainer')).count())) {
+  const search = !(await menu.count())
+  if ((await chosen.count()) || (!search && !/select one/i.test(await menu.first().innerText()))) return
+  if (search && !(await area.locator(id('multiSelectContainer')).count())) {
     if (!(await box.inputValue())) await box.fill(names[0])
     return
   }
   const same = (text) => text.toLowerCase().replace(/&/g, 'and').replace(/[^a-z]+/g, ' ').trim()
   const options = page.locator('[role="option"]:not([data-automation-id="selectedItem"]):visible')
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    if (await options.count()) await page.locator('h1:visible, h2:visible, h3:visible').first().click({ timeout: 2000 }).catch(() => {})
+  }
+  // Workday chooses by itself when a search finds one thing. That is right only if it holds every word searched for.
+  const taken = async (name) => {
+    if (!search || !(await chosen.count())) return null
+    const words = same(await chosen.first().innerText()).split(' ')
+    return same(name).split(' ').every((word) => words.includes(word))
+  }
   for (const name of names) {
-    await ((await menu.count()) ? menu.first() : box).click({ timeout: 5000 })
-    if (!(await menu.count())) {
-      await box.fill(name)
-      await box.press('Enter')
-    }
+    await (search ? box : menu.first()).click({ timeout: 5000 })
+    // A search typed before the list has opened is lost, and the whole list is shown instead.
+    if (search) await options.first().waitFor({ timeout: 1500 }).catch(() => {})
     let index = -1
-    for (let wait = 0; wait < 10 && index < 0; wait++) {
-      await page.waitForTimeout(300)
-      index = (await options.allInnerTexts()).findIndex((text) => same(text) === same(name))
+    let picked = null
+    for (let turn = 0; turn < (search ? 2 : 1) && index < 0 && picked === null; turn++) {
+      if (search) {
+        await box.fill(name)
+        await box.press('Enter')
+      }
+      let shown = []
+      for (let wait = 0; wait < 8 && index < 0 && picked === null; wait++) {
+        await page.waitForTimeout(300)
+        picked = await taken(name)
+        shown = await options.allInnerTexts()
+        index = shown.findIndex((text) => same(text) === same(name))
+      }
+      const words = same(name).split(' ')
+      if (shown.every((text) => words.some((word) => same(text).includes(word)))) break
     }
-    if (index >= 0) {
+    if (picked === null && index >= 0) {
       const inner = options.nth(index).locator(id('promptOption'))
       await ((await inner.count()) ? inner.first() : options.nth(index)).click({ timeout: 5000 })
       await page.waitForTimeout(500)
+      picked = true
     }
-    await page.keyboard.press('Escape')
-    if (await options.count()) await page.locator('h1:visible, h2:visible, h3:visible').first().click({ timeout: 2000 }).catch(() => {})
-    if (index >= 0) return
-    if (!(await menu.count())) await box.fill('').catch(() => {})
+    await close()
+    if (picked) return
+    if (picked === false) await chosen.first().locator(id('DELETE_charm')).click({ timeout: 2000 })
+    if (search) await box.fill('').catch(() => {})
   }
 }
 
@@ -292,8 +314,11 @@ async function clearFiles(page) {
   }
 }
 
+/** The first and last year at a school, for forms that ask. */
+const schoolYears = (school) => [['firstYearAttended', school.from], ['lastYearAttended', school.to]].filter(([, year]) => year).map(([label, year]) => [label, { year: Number(year) }])
+
 /** Fill in jobs and schools. Returns everything that does not match the resume. */
-async function experience(page, { resume, profile }) {
+async function experience(page, { resume, profile, studies = {} }) {
   const jobs = await addEntries(page, /^work experience$/i, 'workExperience', resume.work, async (panel, job) => {
     const dates = parseDates(job.dates)
     await setText(panel, '[name="location"]', job.location)
@@ -312,13 +337,16 @@ async function experience(page, { resume, profile }) {
     await setText(panel, '[name="schoolName"]', school.school)
     await setText(panel, '[name="gradeAverage"]', school.gpa)
     await chooseDegree(page, panel, school)
+    for (const [label, year] of schoolYears(school)) await setDate(panel, label, year)
     // Not required anywhere so far, so a problem here must not stop the application.
     await chooseStudy(page, panel, school).catch(() => {})
   }, async (panel, school, name) => {
-    const wrong = await mismatches(panel, name, [['[name="schoolName"]', school.school]], [])
+    const wrong = await mismatches(panel, name, [['[name="schoolName"]', school.school]], schoolYears(school))
     const button = panel.locator('button[name="degree"], [data-automation-id="formField-degree"] button').first()
     const shown = (await button.count()) ? (await button.innerText()).trim() : ''
     if (shown && !/select one/i.test(shown) && degreeOption([shown], school) < 0) wrong.push(`${name}: degree shows "${shown}"`)
+    const study = panel.locator(`[data-automation-id^="formField-field"] ${id('selectedItem')}`).first()
+    studies[school.school] = (await study.count()) ? (await study.innerText()).trim() : ''
     return wrong
   })
   return [...jobs, ...schools]
@@ -334,21 +362,26 @@ export async function applyWorkday(page, job, context) {
   const entered = await enter(page, job, context)
   if (!entered.ok) return { status: 'needs-signin', note: entered.note }
 
-  const answers = []
+  let answers = []
   for (let turn = 0; turn < 20; turn++) {
     await page.waitForTimeout(context.settleMs ?? 2000)
     if (await challenged(page)) return { status: 'blocked', answers, note: 'The site asked for a human check.' }
     const step = await stepName(page)
     context.say(`  ${step || 'Next page'}`)
-    const wrong = /experience/i.test(step) ? await experience(page, context) : []
+    // A page that is filled in again replaces its earlier answers.
+    answers = answers.filter((row) => !step || row.step !== step)
+    const before = answers.length
+    const studies = {}
+    const wrong = /experience/i.test(step) ? await experience(page, { ...context, studies }) : []
     if (/experience/i.test(step)) await clearFiles(page)
     const result = await fillForm(page, context)
     answers.push(...result.answers)
     // Jobs and schools were compared with the form above, so list them for the person to check.
     if (/experience/i.test(step)) {
       context.resume.work.forEach((job, index) => answers.push({ question: `Work experience ${index + 1}`, value: [job.title, job.company, job.location, job.dates].filter(Boolean).join(', '), from: 'resume' }))
-      ;(context.profile.education ?? []).forEach((school, index) => answers.push({ question: `Education ${index + 1}`, value: [school.degree, school.school, school.gpa && `GPA ${school.gpa}`].filter(Boolean).join(', '), from: 'profile' }))
+      ;(context.profile.education ?? []).forEach((school, index) => answers.push({ question: `Education ${index + 1}`, value: [school.degree, studies[school.school], school.school, school.from && school.to && `${school.from} - ${school.to}`, school.gpa && `GPA ${school.gpa}`].filter(Boolean).join(', '), from: 'profile' }))
     }
+    for (const row of answers.slice(before)) row.step = step
     let missing = [...wrong, ...result.missing]
     if (missing.length && (await context.human(`Please finish these in the browser window, but do not press Next or Submit:\n  - ${missing.join('\n  - ')}\nThen continue here.`))) {
       missing = (await page.evaluate(readPage)).filter((field) => field.required && !field.value).map((field) => field.question)
@@ -371,7 +404,9 @@ export async function applyWorkday(page, job, context) {
     let moved = false
     for (let wait = 0; wait < 24 && !moved; wait++) {
       await page.waitForTimeout(500)
-      moved = (await stepName(page)) !== step
+      // The name is empty for a moment while a page loads. That is not a new page yet.
+      const now = await stepName(page)
+      moved = now !== step && (now !== '' || wait > 12)
     }
     if (!moved) {
       const errors = [...new Set(await page.locator(`${id('errorMessage')}:visible, [role="alert"]:visible`).allInnerTexts())].join('; ').slice(0, 300)

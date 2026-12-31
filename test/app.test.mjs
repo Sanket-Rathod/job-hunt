@@ -12,7 +12,8 @@ const { serve } = await import('../src/app.mjs')
 const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
-const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
+const { chooseSkills, parsePoints, parseSkills, tailorDocx } = await import('../src/docx.mjs')
+const { docxHtml, onePagePdf, pageCount } = await import('../src/pdf.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
 
 const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
@@ -109,7 +110,51 @@ test('each job gets a resume folder, whatever its name contains', async () => {
   writeFileSync(join(home, 'private', 'resume.docx'), word(paragraph('Example Company'), paragraph('Built things', true)))
   const { path } = await makeResume({ company: 'A/B: Co', title: '../../Engineer', location: '', url: '' }, { name: 'Alex Example' }, resumeText)
   assert.ok(path.startsWith(join(home, 'To Apply')) && existsSync(path))
-  assert.match(path, /Alex_Example_Resume\.docx$/)
+  assert.match(path, /Alex_Example_Resume\.pdf$/)
+  assert.equal(pageCount(readFileSync(path)), 1)
+})
+
+test('skill lines follow the job, with the same number of lines', () => {
+  const bank = parseSkills(parsePoints('## Skills\n- AI [LLM, GenAI, machine learning]: OpenAI API, MCP, Docker\n- Backend: Kafka, Redis\n## Acme\n- AI: not a skill line'))
+  assert.deepEqual(bank.map((group) => group.group), ['AI', 'Backend'])
+  const rows = [{ group: 'Languages', items: ['Java', 'Python'] }, { group: 'Backend', items: ['Node.js', 'GraphQL'] }, { group: 'Frontend', items: ['React', 'CSS'] }, { group: 'Tools', items: ['Docker', 'Git'] }]
+  const choose = (title, description) => chooseSkills(rows, bank, { title, description }, () => 0)
+  const ai = choose('LLM Engineer', 'Python and Kafka')
+  assert.equal(ai.length, rows.length)
+  assert.deepEqual(ai.map((row) => row.group), ['Languages', 'Backend', 'AI', 'Tools'])
+  assert.deepEqual(ai[1].items, ['Kafka', 'Node.js', 'GraphQL'])
+  assert.deepEqual(ai[3].items, ['Git'], 'a skill is listed once')
+  // One passing mention changes nothing.
+  assert.deepEqual(choose('Engineer', 'We use an LLM to write notes. React, Docker.').map((row) => row.group), rows.map((row) => row.group))
+  const long = chooseSkills([{ group: 'Backend', items: ['Node.js'] }], [{ group: 'Backend', also: [], items: Array.from({ length: 40 }, (_, index) => `Skill${index}`) }], { title: 'Engineer', description: Array.from({ length: 40 }, (_, index) => `Skill${index}`).join(' ') }, () => 0)
+  assert.ok(`Backend: ${long[0].items.join(', ')}`.length <= 118)
+})
+
+test('a skill line that Word cut into pieces is still tailored', () => {
+  const piece = (text) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`
+  const made = tailorDocx(word(`<w:p>${['Dev', 'Ops', ':', ' Git, ', 'Docker', ', Kafka'].map(piece).join('')}</w:p>`), { work: [], skills: [{ group: 'DevOps', items: [] }] }, { title: 'Engineer', description: 'Kafka and Docker' })
+  assert.deepEqual(made.resume.skills, [{ group: 'DevOps', items: ['Docker', 'Kafka', 'Git'] }])
+  assert.match(readZip(made.data)[0].data.toString().replace(/<[^>]+>/g, ''), /^DevOps: Docker, Kafka, Git$/)
+})
+
+test('bullets keep the indent Word stores with the list', () => {
+  const files = readZip(word(paragraph('Built things', true)))
+  files.push({ name: 'word/numbering.xml', data: Buffer.from('<w:numbering><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:pPr><w:ind w:left="400" w:hanging="260"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num></w:numbering>') })
+  const { html } = docxHtml(writeZip(files))
+  assert.match(html, /0pt 20pt;text-indent:-13pt/)
+  assert.match(html, /<em style="width:13pt">/)
+})
+
+test('a resume always becomes one page, or is refused', async () => {
+  const lines = (count) => word(...Array.from({ length: count }, (_, index) => paragraph(`Built service number ${index}`, true)))
+  const short = await onePagePdf(lines(20))
+  assert.equal(short.tight, 1)
+  assert.equal(pageCount(short.pdf), 1)
+  // One line too many for the page is solved by tighter lines.
+  const long = await onePagePdf(lines(55))
+  assert.ok(long.tight < 1)
+  assert.equal(pageCount(long.pdf), 1)
+  assert.equal(await onePagePdf(lines(90)), null)
 })
 
 test('a sent job still opens its resume folder', async () => {
