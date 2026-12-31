@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test'
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
-const { makeResume } = await import('../src/cli.mjs')
+const { makeResume, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
@@ -115,4 +115,11 @@ test('details typed on the page are saved without losing the rest of the profile
   assert.match(saved, /# keep me/)
   assert.match(saved, /titles: \[ ?Engineer ?\]/)
   assert.doesNotMatch(saved, /work:/)
+})
+
+test('past applications match the same company under a longer name', () => {
+  const past = { company: 'Acme', title: 'Senior Software Engineer, Billing' }
+  assert.ok(sameRole(past, { company: 'Acme, Inc.', title: 'Senior Software Engineer - Billing' }))
+  assert.ok(!sameRole(past, { company: 'Acme, Inc.', title: 'Data Engineer' }))
+  assert.ok(!sameCompany(past, { company: 'Acme Robotics' }))
 })
