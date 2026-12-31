@@ -86,20 +86,21 @@ const inside = (item, score) => item.replace(/\(([^()]+)\)/, (_, list) => {
   return `(${[...parts.filter((part) => score(part) >= 3), ...parts.filter((part) => score(part) < 3)].join(', ')})`
 })
 
-// Only the simple shape is touched: a bold label, then one piece of text with the whole list.
+// A label that ends with ":", then the list. Word may cut both into several pieces.
 function skillsRow(row, resume) {
   const group = resume.skills?.find((one) => same(row.text).startsWith(same(one.group)) && row.text.includes(':'))
   const texts = [...row.xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)]
-  if (!group || texts.length < 2 || !texts.slice(0, -1).map((match) => match[1]).join('').trim().endsWith(':')) return null
-  const items = wordsIn(decode(texts.at(-1)[1]))
-  return items.length < 2 ? null : { group: group.group, items, texts }
+  const label = texts.findIndex((match) => match[1].includes(':'))
+  if (!group || label < 0 || label === texts.length - 1 || !texts[label][1].trim().endsWith(':')) return null
+  const items = wordsIn(decode(texts.slice(label + 1).map((match) => match[1]).join('')))
+  return items.length < 2 ? null : { group: group.group, items, texts, label }
 }
 
-function writeSkills(xml, texts, group, items) {
+function writeSkills(xml, { texts, label }, group, items) {
   let out = ''
   let copied = 0
   texts.forEach((match, index) => {
-    const value = index === texts.length - 1 ? ` ${items.join(', ')}` : index ? '' : `${group}:`
+    const value = index === 0 ? `${group}:` : index === label + 1 ? ` ${items.join(', ')}` : ''
     out += `${xml.slice(copied, match.index)}<w:t xml:space="preserve">${encode(value)}</w:t>`
     copied = match.index + match[0].length
   })
@@ -130,7 +131,7 @@ export function tailorDocx(buffer, resume, job, points = [], fill = 1.03) {
     if (!isBullet(row)) {
       if (skillRows.has(row)) {
         const { group, items } = skills[[...skillRows.keys()].indexOf(row)]
-        out += xml.slice(copied, row.start) + writeSkills(row.xml, skillRows.get(row).texts, group, items)
+        out += xml.slice(copied, row.start) + writeSkills(row.xml, skillRows.get(row), group, items)
         copied = row.end
       }
       company = work.find((entry) => same(row.text).startsWith(same(entry.company))) ?? (/<w:pStyle w:val="Heading1"/.test(row.xml) && /^[A-Z &]+$/.test(row.text) ? null : company)

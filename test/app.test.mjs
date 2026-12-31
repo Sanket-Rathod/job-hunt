@@ -13,7 +13,7 @@ const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await 
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { chooseSkills, parsePoints, parseSkills, tailorDocx } = await import('../src/docx.mjs')
-const { onePagePdf, pageCount } = await import('../src/pdf.mjs')
+const { docxHtml, onePagePdf, pageCount } = await import('../src/pdf.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
 
 const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
@@ -128,6 +128,21 @@ test('skill lines follow the job, with the same number of lines', () => {
   assert.deepEqual(choose('Engineer', 'We use an LLM to write notes. React, Docker.').map((row) => row.group), rows.map((row) => row.group))
   const long = chooseSkills([{ group: 'Backend', items: ['Node.js'] }], [{ group: 'Backend', also: [], items: Array.from({ length: 40 }, (_, index) => `Skill${index}`) }], { title: 'Engineer', description: Array.from({ length: 40 }, (_, index) => `Skill${index}`).join(' ') }, () => 0)
   assert.ok(`Backend: ${long[0].items.join(', ')}`.length <= 118)
+})
+
+test('a skill line that Word cut into pieces is still tailored', () => {
+  const piece = (text) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`
+  const made = tailorDocx(word(`<w:p>${['Dev', 'Ops', ':', ' Git, ', 'Docker', ', Kafka'].map(piece).join('')}</w:p>`), { work: [], skills: [{ group: 'DevOps', items: [] }] }, { title: 'Engineer', description: 'Kafka and Docker' })
+  assert.deepEqual(made.resume.skills, [{ group: 'DevOps', items: ['Docker', 'Kafka', 'Git'] }])
+  assert.match(readZip(made.data)[0].data.toString().replace(/<[^>]+>/g, ''), /^DevOps: Docker, Kafka, Git$/)
+})
+
+test('bullets keep the indent Word stores with the list', () => {
+  const files = readZip(word(paragraph('Built things', true)))
+  files.push({ name: 'word/numbering.xml', data: Buffer.from('<w:numbering><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:pPr><w:ind w:left="400" w:hanging="260"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num></w:numbering>') })
+  const { html } = docxHtml(writeZip(files))
+  assert.match(html, /0pt 20pt;text-indent:-13pt/)
+  assert.match(html, /<em style="width:13pt">/)
 })
 
 test('a resume always becomes one page, or is refused', async () => {

@@ -27,6 +27,13 @@ export function docxHtml(buffer, tight = 1) {
   const sheet = files['word/styles.xml']?.toString('utf8') ?? ''
   const styles = {}
   for (const [all, id] of sheet.matchAll(/<w:style [^>]*w:styleId="([^"]+)"[^>]*>[\s\S]*?<\/w:style>/g)) styles[id] ??= { place: place(part(all, 'pPr')), look: look(part(all.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, ''), 'rPr')) }
+  // Word may keep the indent of bullets with the list instead of with each bullet.
+  const numbering = files['word/numbering.xml']?.toString('utf8') ?? ''
+  const lists = Object.fromEntries([...numbering.matchAll(/<w:abstractNum [^>]*w:abstractNumId="(\d+)"[^>]*>[\s\S]*?<\/w:abstractNum>/g)].map(([all, id]) => [id, all.match(/<w:lvl [^>]*w:ilvl="0"[\s\S]*?<\/w:lvl>/)?.[0] ?? '']))
+  const listPlace = (row) => {
+    const list = numbering.match(new RegExp(`<w:num [^>]*w:numId="${attribute(row, 'numId', 'val')}"[^>]*>[\\s\\S]*?</w:num>`))?.[0] ?? ''
+    return place(part(lists[attribute(list, 'abstractNumId', 'val')] ?? '', 'pPr'))
+  }
   const base = { size: 11, ...look(part(sheet, 'docDefaults')), ...styles.Normal?.look }
   const size = { width: twips(attribute(xml, 'pgSz', 'w') ?? 12240), height: twips(attribute(xml, 'pgSz', 'h') ?? 15840) }
   const margin = Object.fromEntries(['top', 'right', 'bottom', 'left'].map((side) => [side, twips(attribute(xml, 'pgMar', side) ?? 1440)]))
@@ -35,7 +42,7 @@ export function docxHtml(buffer, tight = 1) {
     const settings = part(row, 'pPr')
     const own = settings.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, '')
     const style = styles[attribute(own, 'pStyle', 'val')] ?? {}
-    const at = { ...styles.Normal?.place, ...style.place, ...place(own) }
+    const at = { ...styles.Normal?.place, ...style.place, ...(own.includes('<w:numPr>') ? listPlace(own) : {}), ...place(own) }
     const normal = { ...base, ...style.look }
     const mark = { ...normal, ...look(part(settings, 'rPr')) }
     const bullet = own.includes('<w:numPr>')
