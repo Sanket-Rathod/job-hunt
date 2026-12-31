@@ -48,8 +48,10 @@ test('sponsors are matched, filtered and given a local wage level', async () => 
     ...Array.from({ length: 4 }, () => row('Smith & Quiet Lending, Inc.', { TRADE_NAME_DBA: 'QuietPay' })),
     row('Smith & Quiet Lending, Inc.', { PREVAILING_WAGE: 150000, PW_WAGE_LEVEL: 'IV' }),
     row('Smith & Quiet Lending, Inc.', { CASE_STATUS: 'Certified - Withdrawn' }),
-    row('Body Shop LLC', { TOTAL_WORKER_POSITIONS: 9, SECONDARY_ENTITY: 'Yes', H_1B_DEPENDENT: 'Yes' }),
-    row('Giant Corp', { TOTAL_WORKER_POSITIONS: 900 }),
+    ...Array.from({ length: 4 }, () => row('Body Shop LLC', { SECONDARY_ENTITY: 'Yes', H_1B_DEPENDENT: 'Yes' })),
+    ...Array.from({ length: 5 }, () => row('Giant Corp', { TOTAL_WORKER_POSITIONS: 900 })),
+    row('Amazon.com Services LLC'),
+    ...['Yes', 'No', 'No'].map((H_1B_DEPENDENT) => row('Once Ticked Inc', { H_1B_DEPENDENT })),
     ...[[101000, 'I'], [101000, 'I'], [126000, 'II'], [126000, 'II'], [128000, 'III'], [128000, 'III']].map(([pay, level]) => row('Modest Pay Inc', { JOB_TITLE: 'Software Engineer', WAGE_RATE_OF_PAY_FROM: pay, PW_WAGE_LEVEL: level, PREVAILING_WAGE: { I: 90000, II: 110000, III: 130000 }[level] })),
     row('Hourly Co', { WAGE_RATE_OF_PAY_FROM: 60, WAGE_UNIT_OF_PAY: 'Hour' }),
   ])
@@ -61,7 +63,10 @@ test('sponsors are matched, filtered and given a local wage level', async () => 
   assert.equal(sponsors.find('QuietPay').company, quiet.company)
   assert.equal(sponsorProblem(quiet, rules), null)
   assert.match(sponsorProblem(sponsors.find('Body Shop'), rules), /staffing/)
-  assert.match(sponsorProblem(sponsors.find('Giant'), rules), /large/)
+  assert.match(sponsorProblem(sponsors.find('Giant'), { ...rules, max_filings: 4 }), /large sponsor \(5 /)
+  assert.equal(sponsorProblem(sponsors.find('Giant'), rules), null, 'positions are not filings')
+  assert.equal(sponsorProblem(sponsors.find('Once Ticked'), rules), null, 'one ticked filing is not a pattern')
+  assert.equal(sponsors.find('Amazon').name, 'Amazon.com Services LLC')
   assert.match(sponsorProblem(sponsors.find('Nobody'), rules), /no H-1B/)
   assert.deepEqual(sponsors.levels('Southfield', 'MI').start, [90000, 110000, 130000, 150000])
   assert.equal(sponsors.withState('Southfield', 5), 'Southfield, MI')
