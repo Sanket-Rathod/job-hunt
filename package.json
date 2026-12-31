@@ -1,0 +1,18 @@
+{
+  "name": "job-hunt",
+  "version": "1.0.0",
+  "description": "Find matching jobs, tailor your resume from real facts, and apply one job at a time.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "bin": { "job-hunt": "bin/job-hunt.mjs" },
+  "scripts": {
+    "start": "node bin/job-hunt.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1",
+    "yaml": "^2.9.1"
+  }
+}

@@ -1,0 +1,8 @@
+# Personal details, resumes, answers, browser sign-ins and history never leave this computer.
+/private/
+/data/
+node_modules/
+*.pdf
+*.docx
+.env*
+.DS_Store

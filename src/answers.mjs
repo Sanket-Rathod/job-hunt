@@ -1,0 +1,128 @@
+export const norm = (text = '') => String(text).toLowerCase().replace(/[*✱]/g, ' ').replace(/[’‘]/g, "'").replace(/\(?\brequired\)?$/i, '').replace(/\s+/g, ' ').trim()
+
+const COUNTRIES = /\b(canada|united kingdom|uk|england|germany|france|ireland|india|australia|singapore|japan|mexico|brazil|spain|poland|netherlands|israel|europe|european union|eu)\b/i
+const DECLINE = /declin|prefer not|(do not|don't|not) (wish|want)|choose not|rather not/i
+const yes = (value) => ({ yes: Boolean(value) })
+const text = (value) => (value === undefined || value === null || value === '' ? null : { text: String(value) })
+const personal = (value) => (!value || /^decline$/i.test(value) ? { decline: true } : /^(yes|no)$/i.test(value) ? yes(/^yes$/i.test(value)) : text(value))
+
+/**
+ * Work permission questions can cost someone a job or be a false statement,
+ * so any wording that is not clearly one single question returns null (= ask).
+ */
+function workPermission(q, work = {}) {
+  const sponsor = /sponsor|h-?1b|visa/.test(q)
+  const authorized = /(authori[sz]ed|eligible|right|permitted|legally able|authori[sz]ation) (to|for) (lawfully |legally )?(work|employment)|work authori[sz]ation/.test(q)
+  if (!sponsor && !authorized) return undefined
+  if (COUNTRIES.test(q) && !/^(united states|usa?)$/i.test(work.country ?? '')) return null
+  if (COUNTRIES.test(q.replace(/united states|u\.?s\.?a?\b/g, ''))) return null
+  if (work.authorized === undefined || work.needs_sponsorship === undefined) return null
+  if (/what|which|describe|explain|status|type of|if (yes|so|no)|any employer|permanent|unrestricted|citizen|(that|this|which|your|the) country|country (you|in)|(company|employer) support/.test(q)) return null
+  if (/without/.test(q) && sponsor) return yes(work.authorized && !work.needs_sponsorship)
+  if (sponsor && authorized) return null
+  if (sponsor) return /\bnot (need|require)/.test(q) ? null : /(require|need|request|sponsor)/.test(q) ? yes(work.needs_sponsorship) : null
+  return /\bnot\b/.test(q) ? null : yes(work.authorized)
+}
+
+/** Answer from the profile, or return null when a person should decide. */
+export function known(question, profile) {
+  const q = norm(question)
+  const words = q.split(' ').length
+  const permission = workPermission(q, profile.work)
+  if (permission !== undefined) return permission
+  const [first, ...rest] = (profile.name ?? '').split(' ')
+  const eeo = profile.eeo ?? {}
+  if (words <= 6) {
+    if (/first name|given name/.test(q)) return text(/prefer/.test(q) ? profile.preferred_name || first : first)
+    if (/last name|surname|family name/.test(q)) return text(rest.join(' '))
+    if (/^((full|legal|your|preferred|candidate) )*name$/.test(q)) return text(profile.name)
+    if (/e-?mail/.test(q)) return text(profile.email)
+    if (/(phone|mobile)( number)?$|^phone/.test(q) && !/type|extension|code|device/.test(q)) return text(profile.phone)
+    if (/phone (device )?type/.test(q)) return text('Mobile')
+    if (/linkedin/.test(q)) return text(profile.linkedin && (/^http/.test(profile.linkedin) ? profile.linkedin : `https://www.${profile.linkedin.replace(/^www\./, '')}`))
+    if (/github/.test(q)) return text(profile.github)
+    if (/portfolio|personal (site|website)|^website/.test(q)) return text(profile.website)
+    if (/^(current |most recent )?(company|employer)( name)?$/.test(q)) return text(profile.current_company)
+    if (/^(current |most recent )?(job )?title$/.test(q)) return text(profile.current_title)
+    if (/^(country|country phone code|country\/territory phone code)$/.test(q)) return text(profile.country)
+    if (/^(state|state\/province|province|region)$/.test(q)) return text(profile.state_name || profile.state)
+    if (/^city$/.test(q)) return text(profile.city)
+    if (/postal|zip/.test(q)) return text(profile.postal_code)
+    if (/^(street )?address( line 1)?$/.test(q)) return text(profile.address)
+    if (/^(current )?location( \(city\))?$|^where are you (currently )?(located|based)\??$/.test(q)) return text([profile.city, profile.state_name || profile.state].filter(Boolean).join(', '))
+  }
+  if (/^what (is your (current )?country( of residence)?|country (are|do) you .*(based|located|live|reside).*)\??$/.test(q)) return text(profile.country)
+  if (/(salary|compensation|pay)\b.*(expect|desired|requirement)|(expected|desired) (annual |base )*(salary|compensation|pay)/.test(q)) return text(profile.salary_expectation)
+  if (/(willing|open|able) to relocat/.test(q) && words <= 12) return profile.willing_to_relocate === undefined ? null : yes(profile.willing_to_relocate)
+  if (/text messag|\bsms\b/.test(q)) return yes(profile.text_messages)
+  if (/how did you (first )?(hear|find|learn)/.test(q)) return text(profile.heard_from)
+  if (/notice period/.test(q)) return text(profile.notice_period)
+  if (/sexual orientation/.test(q)) return personal(eeo.sexual_orientation)
+  if (/transgender/.test(q)) return personal(eeo.transgender)
+  if (/\bgender\b/.test(q) && words <= 8) return personal(eeo.gender)
+  if (/hispanic|latino/.test(q) && words <= 8) return personal(eeo.hispanic)
+  if (/\b(race|ethnicity)\b/.test(q) && words <= 10) return personal(eeo.race)
+  if (/veteran/.test(q) && words <= 14) return personal(eeo.veteran)
+  if (/disability/.test(q) && words <= 14) return personal(eeo.disability)
+  return null
+}
+
+/** Choose the option that says the same thing. Unclear or qualified options return null. */
+export function pick(options, answer) {
+  if (!answer) return null
+  const rows = options.map((option) => ({ option, n: norm(option) }))
+  const only = (matches) => (matches.length === 1 ? matches[0].option : null)
+  if (answer.decline) return only(rows.filter((row) => DECLINE.test(row.n)))
+  if ('yes' in answer) {
+    const word = answer.yes ? 'yes' : 'no'
+    return only(rows.filter((row) => row.n === word)) ?? (rows.filter((row) => new RegExp(`^${word}\\b`).test(row.n)).length === 1 ? only(rows.filter((row) => new RegExp(`^${word}\\b`).test(row.n) && row.n.split(' ').length <= 5 && !/without|but|except|unless|sponsor/.test(row.n))) : null)
+  }
+  const want = norm(answer.text)
+  return (
+    rows.find((row) => row.n === want)?.option ??
+    rows.filter((row) => row.n.startsWith(want) && !/[a-z0-9]/.test(row.n[want.length] ?? "a")).sort((a, b) => a.n.length - b.n.length)[0]?.option ??
+    null
+  )
+}
+
+export function asText(answer, profile, question = '') {
+  if (!answer || answer.decline) return null
+  if ('yes' in answer) {
+    const note = /sponsor|authori[sz]/i.test(question) && profile.work?.note ? `. ${profile.work.note}` : ''
+    return `${answer.yes ? 'Yes' : 'No'}${note}`
+  }
+  return answer.text
+}
+
+/** Saved answers are shared between companies by replacing the company's name. */
+export function memoryKey(question, job) {
+  const company = norm(job.company)
+  const q = norm(question)
+  return company.length > 2 ? q.split(company).join('{company}') : q
+}
+
+export class Memory {
+  constructor(data, save, employers = []) {
+    Object.assign(this, { data: { shared: {}, jobs: {}, ...data }, save, employers: employers.map(norm) })
+  }
+  get(question, job) {
+    const key = memoryKey(question, job)
+    const own = this.data.jobs[job.id]?.[key]
+    if (own !== undefined) return own
+    // "Have you worked at {company}?" must not reuse a No at a place on the resume.
+    if (key.includes('{company}') && this.employers.some((name) => name.includes(norm(job.company)) || norm(job.company).includes(name))) return undefined
+    return this.data.shared[key]
+  }
+  set(question, job, value, shared) {
+    const key = memoryKey(question, job)
+    if (shared) this.data.shared[key] = value
+    else (this.data.jobs[job.id] ??= {})[key] = value
+    this.save(this.data)
+  }
+}
+
+export const isEssay = (field) => field.type === 'textarea'
+export const isMotivation = (question, job) => {
+  const q = norm(question)
+  return /why (do|are|would) you (want|interested|like|excited)|why (us|this (role|company|job|position))|what (excites|interests|attracts) you|why are you applying/.test(q) || q.startsWith(`why ${norm(job.company)}`)
+}

@@ -1,0 +1,79 @@
+// Small copies of the form layouts used by each site. No real employer is contacted.
+const script = (body) => `<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)]
+const send=async(data,done=true)=>{await fetch(location.pathname,{method:'POST',body:JSON.stringify({data})});if(done)document.body.innerHTML='<h1>Your application was successfully submitted.</h1>'}
+function combo(input,options,async){const menu=document.createElement('div');input.parentElement.after(menu);const show=()=>{menu.innerHTML='';if(async&&input.value.length<3)return;options.filter(o=>!input.value||o.toLowerCase().includes(input.value.toLowerCase())).forEach(o=>{const d=document.createElement('div');d.setAttribute('role','option');d.textContent=o;d.onclick=()=>{menu.innerHTML='';input.value='';let v=input.parentElement.querySelector('.select__single-value');if(!v){v=document.createElement('div');v.className='select__single-value';input.before(v)}v.textContent=o;input.dataset.v=o;input.onchosen?.(o)};menu.append(d)})};input.onclick=show;input.oninput=()=>setTimeout(show,async?300:0);input.onkeydown=e=>{if(e.key==='Escape'){menu.innerHTML='';input.value=''}}}
+${body}</script>`
+const ashbyField = (id, label, inner) => `<div data-field-path="${id}" class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title _required_x" for="${id}">${label}</label>${inner}</div>`
+const yesno = (id) => `<div role="group"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button><input type="checkbox" tabindex="-1" name="${id}"></div>`
+const ashby = (confirm) => `<div>
+${ashbyField('n', 'Name', '<input id="n" required>')}${ashbyField('e', 'Email', '<input id="e" type="email" required>')}
+${ashbyField('r', 'Resume', '<input type="file" id="r" required style="display:none"><p>or drag and drop</p>')}
+${ashbyField('a', 'Are you legally authorized to work in the United States?', yesno('a'))}
+${ashbyField('s', 'Will you now or in the future require visa sponsorship?', yesno('s'))}
+${confirm ? ashbyField('z', 'Are you in an Americas time zone?', yesno('z')) : ''}
+${ashbyField('c', 'What country are you based in?', '<div><input id="c" role="combobox" placeholder="Start typing..."></div>')}
+<button id="go">Submit Application</button></div>${script(`
+$$('[role=group] button').forEach(b=>b.onclick=()=>$$('button',b.parentElement).forEach(x=>x.setAttribute('aria-pressed',x===b)))
+combo($('#c'),['Canada','United States'],true)
+const v=id=>$('[data-field-path='+id+'] [aria-pressed=true]')?.innerText
+$('#go').onclick=()=>send({name:$('#n').value,email:$('#e').value,auth:v('a'),sponsor:v('s'),zone:v('z'),country:$('#c').dataset.v,file:$('#r').files[0]?.name},${confirm})`)}`
+
+const select = (id, label, required = true) => `<div class="field-wrapper"><div class="select__container"><label id="${id}-label" for="${id}">${label}${required ? '<span aria-hidden="true">*</span>' : ''}</label><div><div><input id="${id}" class="select__input" role="combobox" aria-labelledby="${id}-label" aria-required="${required}"></div><input required tabindex="-1" aria-hidden="true"></div></div></div>`
+const greenhouse = `<form onsubmit="return false">
+<div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" aria-required="true"></div>
+<div class="field-wrapper"><label for="last_name">Last Name*</label><input id="last_name" aria-required="true"></div>
+<fieldset><legend>Phone</legend>${select('country', 'Country')}<div><label for="phone">Phone*</label><input id="phone" type="tel" aria-required="true"></div></fieldset>
+<div role="group" aria-labelledby="upload-label-resume" aria-required="true"><div id="upload-label-resume" class="upload-label">Resume/CV*</div><label for="resume">Attach</label><input id="resume" type="file"></div>
+${select('q1', 'Will you now or in the future require sponsorship for a visa to remain in your current location?')}<div id="extra"></div>
+<div class="field-wrapper"><fieldset aria-required="true"><legend>Which of these have you done hands-on? *</legend>${['MCP', 'Tracing', 'Routing'].map((name, index) => `<div><input type="checkbox" required id="k${index}" name="k[]"><label for="k${index}">${name}</label></div>`).join('')}</fieldset></div>
+${select('gender', 'Gender', false)}<button type="submit" id="go">Submit application</button></form>${script(`
+combo($('#country'),['Canada +1','United States Minor Outlying Islands +1','United States +1']);combo($('#gender'),['Male','Female','Decline To Self Identify']);combo($('#q1'),['Yes','No'])
+$('#q1').onchosen=o=>{if(o==='Yes')$('#extra').innerHTML='<div class="field-wrapper"><label for="w">Which visa do you hold?*</label><input id="w" aria-required="true"></div>'}
+$('#go').onclick=()=>send({first:$('#first_name').value,last:$('#last_name').value,country:$('#country').dataset.v,phone:$('#phone').value,sponsor:$('#q1').dataset.v,which:$('#w')?.value,skills:$$('[name="k[]"]').filter(x=>x.checked).map(x=>x.labels[0].innerText),gender:$('#gender').dataset.v,file:$('#resume').files[0]?.name})`)}`
+
+const leverText = (name, label) => `<li class="application-question"><div class="application-label"><div>${label}<span>✱</span></div></div><div class="application-field"><input name="${name}" required></div></li>`
+const leverRadio = (name, label, options, required) => `<li class="application-question"><div class="application-label">${label}${required ? '✱' : ''}</div><div class="application-field"><ul>${options.map((option) => `<li><label><input type="radio" name="${name}" value="${option}" ${required ? 'required' : ''}><span>${option}</span></label></li>`).join('')}</ul></div></li>`
+const lever = `<form onsubmit="return false"><ul><li class="application-question"><label><div class="application-label">Resume/CV ✱</div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name✱</div><div class="application-field"><input name="name" required></div></label></li>
+${leverText('auth', 'Are you legally authorized to work in the United States?')}
+${leverRadio('sponsor', 'Do you require visa sponsorship?', ['No', 'Yes'], true)}${leverRadio('relocate', 'Are you willing to relocate?', ['Yes', 'No'])}${leverRadio('age', 'What is your age range?', ['21-29', '30-39'])}
+</ul><button type="button" id="go">SUBMIT APPLICATION</button></form>${script(`
+const v=n=>$('[name='+n+']:checked')?.value??''
+$('#go').onclick=()=>send({name:$('[name=name]').value,auth:$('[name=auth]').value,sponsor:v('sponsor'),relocate:v('relocate'),age:v('age'),file:$('[type=file]').files[0]?.name})`)}`
+
+const wd = (id, label, inner) => `<div data-automation-id="formField-${id}"><label for="${id}">${label}<abbr>*</abbr></label>${inner}</div>`
+const menu = (id, label) => wd(id, label, `<button id="${id}" name="${id}" aria-haspopup="listbox" aria-required="true">Select One</button>`)
+const workday = `<a href="#" data-automation-id="applyManually">Apply Manually</a>${script(`
+const D={jobs:[],schools:[]};const root=document.createElement('main');document.body.append(root)
+const step=(n,html)=>{root.innerHTML='<div data-automation-id="progressBar"><div data-automation-id="progressBarActiveStep">current step '+n+' of 4 '+['','My Information','My Experience','Application Questions','Review'][n]+'</div></div>'+html+'<div><button data-automation-id="pageFooterNextButton">'+(n===4?'Submit':'Save and Continue')+'</button></div>'}
+const next=f=>$('[data-automation-id=pageFooterNextButton]').onclick=f
+const menus=(sel,options)=>$$(sel).forEach(b=>b.onclick=()=>{$$('.pop').forEach(x=>x.remove());const p=document.createElement('div');p.className='pop';options.forEach(o=>{const d=document.createElement('div');d.setAttribute('role','option');d.textContent=o;d.onclick=()=>{b.textContent=o;p.remove()};p.append(d)});document.body.append(p)})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('.pop').forEach(x=>x.remove())})
+const date=n=>'<div data-automation-id="formField-'+n+'"><label>'+n+'</label><input data-automation-id="dateSectionMonth-input" size="2" aria-label="Month"><input data-automation-id="dateSectionYear-input" size="4" aria-label="Year"></div>'
+const f=(n,l)=>'<div data-automation-id="formField-'+n+'"><label>'+l+'</label><input name="'+n+'" aria-label="'+l+'"></div>'
+$('a').onclick=e=>{e.preventDefault();e.target.remove();root.innerHTML='<input type="password">';setTimeout(one,1200)}
+function one(){step(1,${JSON.stringify(wd('firstName', 'First Name', '<input id="firstName" aria-required="true">') + menu('phoneType', 'Phone Device Type'))});menus('#phoneType',['Home','Mobile']);next(()=>{D.first=$('#firstName').value;D.phoneType=$('#phoneType').innerText;setTimeout(two,200)})}
+function two(){step(2,'<div role="group" id="W"><h3>Work Experience</h3><div class="list"></div><button>Add</button></div><div role="group" id="E"><h3>Education</h3><div class="list"></div><button>Add</button></div><div data-automation-id="formField-resume"><label>Resume/CV</label><input type="file" id="f" data-automation-id="file-upload-input-ref"></div>')
+$('#W>button').onclick=()=>{const d=document.createElement('div');d.setAttribute('role','group');d.dataset.fkitId='workExperience-'+$$('#W .list>div').length;d.innerHTML=f('jobTitle','Job Title')+f('companyName','Company')+f('location','Location')+'<div data-automation-id="formField-currentlyWorkHere"><label><input type="checkbox" name="currentlyWorkHere">I currently work here</label></div>'+date('startDate')+date('endDate')+'<div data-automation-id="formField-roleDescription"><label>Role Description</label><textarea></textarea></div>';$('#W .list').append(d)}
+$('#E>button').onclick=()=>{const d=document.createElement('div');d.setAttribute('role','group');d.dataset.fkitId='education-'+$$('#E .list>div').length;d.innerHTML=f('schoolName','School')+'<div data-automation-id="formField-degree"><label>Degree</label><button name="degree" aria-haspopup="listbox">Select One</button></div>'+f('gradeAverage','GPA');$('#E .list').append(d);menus('[name=degree]',["Bachelor's Degree","Master's Degree"])}
+next(()=>{D.file=$('#f').files[0]?.name;D.jobs=$$('#W .list>div').map(d=>[$('[name=jobTitle]',d).value,$('[name=companyName]',d).value,$('[name=currentlyWorkHere]',d).checked,$$('[data-automation-id=formField-startDate] input',d).map(x=>x.value).join('/')]);D.schools=$$('#E .list>div').map(d=>[$('[name=schoolName]',d).value,$('[name=degree]',d).innerText]);three()})}
+function three(){step(3,${JSON.stringify(menu('q', 'Will you now or in the future require visa sponsorship?'))});menus('#q',['Yes','No']);next(()=>{D.sponsor=$('#q').innerText;four()})}
+function four(){step(4,'<p>Review</p>');next(()=>send(D))}`)}`
+
+const code = `<main><label for="n">Name*</label><input id="n" required><button id="go">Submit application</button></main>${script(`
+let asked=false
+$('#go').onclick=()=>{if(!asked){asked=true;$('#go').insertAdjacentHTML('beforebegin','<label for="security-input-0">Security code</label><input id="security-input-0">');return}if($('#security-input-0').value==='AB12')send({name:$('#n').value})}`)}`
+const framed = '<iframe src="/lever" width="900" height="900"></iframe>'
+
+export const pages = {
+  code,
+  framed,
+  ashby: ashby(true),
+  silent: ashby(false),
+  greenhouse,
+  lever,
+  workday,
+  challenge: '<h1>Please verify you are a human</h1>',
+  signin: '<form><input type="email"><input type="password"><button>Sign in</button></form>',
+}

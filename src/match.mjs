@@ -1,0 +1,77 @@
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const hasTerm = (text, term) => new RegExp(`(?<![\\w+#])${escape(term)}(?![\\w+#])`, 'i').test(text)
+
+// Short names such as "Go" and "C" are ordinary words, so they need a listing-style context.
+const AMBIGUOUS = new Set(['go', 'c', 'r', 'rest', 'spring', 'express', 'swift'])
+export const TECH = `JavaScript|TypeScript|Python|Java|Kotlin|Scala|Go|Golang|Rust|C++|C#|.NET|Ruby|Rails|PHP|Swift|Elixir|C|R|Node.js|React|Angular|Vue|Next.js|Redux|HTML|CSS|GraphQL|REST APIs|gRPC|Spring Boot|Django|Flask|FastAPI|NestJS|Express|PostgreSQL|MySQL|MongoDB|Redis|DynamoDB|Cassandra|Snowflake|SQL|NoSQL|Kafka|RabbitMQ|BullMQ|Spark|Airflow|AWS|GCP|Azure|Lambda|Docker|Kubernetes|Terraform|Jenkins|CI/CD|Microservices|Distributed Systems|LLM|MCP|PyTorch|TensorFlow|Machine Learning|Splunk|Datadog|New Relic|Linux|Git|iOS|Android`.split('|')
+const ALIASES = { Golang: 'Go', PostgreSQL: 'Postgres', 'Node.js': 'NodeJS', 'Next.js': 'NextJS', 'REST APIs': 'RESTful', Kubernetes: 'K8s' }
+
+export function techIn(text) {
+  return TECH.filter((term) => {
+    if (AMBIGUOUS.has(term.toLowerCase())) return new RegExp(`(?:[,/(]\\s*|\\bin |\\bwith |: )${escape(term)}(?=\\s*[,/).;\\n]|$)`, 'm').test(text)
+    return hasTerm(text, term) || (ALIASES[term] && hasTerm(text, ALIASES[term]))
+  }).map((term) => (term === 'Golang' ? 'Go' : term)).filter((term, index, all) => all.indexOf(term) === index)
+}
+
+const NO_SPONSOR = [
+  /(unable|not able|cannot|can't|won't|will not|do(es)? not|don't|not currently|not) (to )?(be able to )?(offer|provide|sponsor|support|consider)[^.\n]{0,60}(sponsor|visa|h-?1b)/i,
+  /(sponsorship|visa sponsorship)[^.\n]{0,40}(is |are )?(not|un)\s?(available|offered|provided|supported)/i,
+  /(authori[sz]ed|eligible|right) to work[^.\n]{0,80}without[^.\n]{0,40}sponsor/i,
+  /no (visa )?sponsorship/i,
+  /(must be|be) an? (u\.?s\.?|united states) citizen/i,
+  /(u\.?s\.?|united states) citizenship (is )?required/i,
+  /(active|current|obtain|maintain|eligib\w+ for)[^.\n]{0,40}(security clearance|ts\/sci)/i,
+]
+
+export function yearsRequired(text) {
+  const years = [...text.matchAll(/(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\+?\s*)?(?:years|yrs)[^.\n]{0,60}?(?:experience|building|developing|engineering|software)/gi)].map((match) => Number(match[1]))
+  return years.length ? Math.max(...years.filter((year) => year <= 20), 0) : 0
+}
+
+export function topSalary(text = '') {
+  const amounts = [...text.matchAll(/\$\s?(\d{2,3}(?:,\d{3})|\d{5,6}|\d{2,3}(?:\.\d+)?\s?[kK])/g)]
+    .map((match) => (/[kK]/.test(match[1]) ? parseFloat(match[1]) * 1000 : Number(match[1].replace(/,/g, ''))))
+    .filter((amount) => amount >= 30000 && amount <= 900000)
+  return amounts.length ? Math.max(...amounts) : 0
+}
+
+/** The first pay range in the text, such as "$150K - $190,000". */
+export function payRange(text = '') {
+  const number = (value) => (/k/i.test(value) ? parseFloat(value) * 1000 : Number(value.replace(/,/g, '')))
+  for (const match of text.matchAll(/\$?\s?(\d{2,3}(?:,\d{3})|\d{5,6}|\d{2,3}(?:\.\d+)?\s?[kK])(?:\.\d{2})?\s*(?:USD)?\s*(?:-|–|—|to|and)\s*(?:USD)?\s*\$?\s?(\d{2,3}(?:,\d{3})|\d{5,6}|\d{2,3}(?:\.\d+)?\s?[kK])/g)) {
+    const range = [number(match[1]), number(match[2])]
+    if (range[0] >= 40000 && range[1] >= range[0] && range[1] <= 900000 && range[1] < range[0] * 3) return range
+  }
+  return null
+}
+
+const ABROAD = /\b(canada|toronto|vancouver|montreal|ontario|united kingdom|uk|london|ireland|dublin|germany|berlin|munich|france|paris|spain|madrid|barcelona|portugal|lisbon|netherlands|amsterdam|poland|warsaw|krakow|romania|sweden|stockholm|denmark|copenhagen|norway|finland|switzerland|zurich|italy|greece|athens|israel|tel aviv|india|bangalore|bengaluru|hyderabad|pune|mumbai|gurgaon|chennai|singapore|japan|tokyo|korea|seoul|china|shanghai|taiwan|philippines|manila|vietnam|australia|sydney|melbourne|new zealand|mexico|brazil|s[aã]o paulo|argentina|colombia|chile|costa rica|emea|apac|europe|latam|africa|dubai|uae)\b/i
+const IN_US = /\b(United States|USA|U\.S\.|US)\b|,\s*(A[LKZR]|C[OT]|DE|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])\b/
+export const abroad = (location = '') => ABROAD.test(location) && !IN_US.test(location)
+
+export const titleWanted = (title, search) =>
+  (search.titles ?? []).some((term) => hasTerm(title, term)) && !(search.exclude_titles ?? []).some((term) => hasTerm(title, term))
+
+/** Decide whether a job fits. Fixed rules only, so the same job always gets the same score. */
+export function judge(job, profile, resumeText, now = Date.now()) {
+  const search = profile.search ?? {}
+  const text = `${job.title}\n${job.description ?? ''}`
+  const no = (reason) => ({ fit: false, score: 0, reason })
+  if (!titleWanted(job.title, search)) return no('job title is not one you want')
+  if (job.location && search.locations?.length && !search.locations.some((place) => hasTerm(job.location, place))) return no(`location: ${job.location}`)
+  if (/^(united states|usa?)$/i.test(profile.country ?? '') && abroad(job.location)) return no(`location: ${job.location}`)
+  if (search.max_age_days && job.postedAt && now - new Date(job.postedAt) > search.max_age_days * 864e5) return no(`older than ${search.max_age_days} days`)
+  if (profile.work?.needs_sponsorship && NO_SPONSOR.some((rule) => rule.test(text))) return no('posting rules out visa sponsorship')
+  const years = yearsRequired(text)
+  if (profile.years_experience && years > profile.years_experience + 1) return no(`asks for ${years}+ years`)
+  const pay = topSalary(job.salary || job.description)
+  if (search.min_salary && pay && pay < search.min_salary) return no(`pays up to $${pay.toLocaleString('en-US')}`)
+  const asked = techIn(text)
+  const mine = new Set(techIn(resumeText))
+  const matched = asked.filter((term) => mine.has(term))
+  const missing = asked.filter((term) => !mine.has(term))
+  // Two imaginary half-matches stop a posting that names one tool from scoring 100.
+  const score = Math.round(100 * ((matched.length + 1) / (asked.length + 2)))
+  const fit = score >= (search.min_score ?? 65)
+  return { fit, score, matched, missing, reason: fit ? 'fits' : `skill match ${score}% is under ${search.min_score ?? 65}%` }
+}

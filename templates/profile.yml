@@ -1,0 +1,76 @@
+# Your details. This file stays on your computer and is ignored by Git.
+name: Alex Example
+email: you@example.com
+phone: "555 010 0000"
+address: ""
+city: Austin
+state: TX
+state_name: Texas
+postal_code: ""
+country: United States
+linkedin: ""
+github: ""
+website: ""
+
+current_company: ""
+current_title: ""
+years_experience: 5
+
+# These decide how work permission questions are answered. Get them right.
+# Unusual wording is never guessed: you are asked instead.
+work:
+  country: United States        # the country the two answers below are about
+  authorized: true              # may you work there today?
+  needs_sponsorship: false      # will you need visa sponsorship now or later?
+  note: ""                      # optional, added when the answer is a text box
+
+willing_to_relocate: false
+text_messages: false            # agree to receive text messages?
+salary_expectation: ""          # leave empty to be asked
+notice_period: ""
+heard_from: ""                  # for "How did you hear about us?"
+
+# Voluntary questions. "decline" picks the option not to say.
+eeo:
+  gender: decline
+  hispanic: decline
+  race: decline
+  veteran: decline
+  disability: decline
+  sexual_orientation: decline
+  transgender: decline
+
+# Used for Workday. "degree" must match one option in their list, such as "Master".
+education: []
+#  - school: Example University
+#    degree: Bachelor
+#    gpa: ""
+
+search:
+  titles: [Software Engineer, Backend Engineer]
+  exclude_titles: [Intern, Junior, Manager]
+  locations: [United States, USA, Remote]
+  max_age_days: 14
+  min_salary: 0
+  min_score: 65
+
+# Optional: only companies with recent H-1B filings. Run "npm start sponsors" first.
+sponsors:
+  required: false
+  min_filings: 3                # software and data roles certified in the last year
+  max_filings: 300              # skip the biggest sponsors, where competition is highest
+  skip_staffing: true
+  min_wage_level: 0             # 3 hides jobs whose pay is likely level 1 or 2 for that area
+  boards_per_scan: 150
+  avoid: []                     # companies to never apply to, such as your current employer
+
+# ask   = you write "why do you want to work here" answers
+# draft = Claude Code writes them from your resume (needs the claude command)
+why_questions: ask
+
+submit: true                    # false = fill in forms but never send them
+limits:
+  per_day: 10
+  per_company: 2
+  seconds_between: 60
+browser: chrome
