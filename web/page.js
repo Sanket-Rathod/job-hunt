@@ -75,6 +75,23 @@ function detailsCard() {
     DETAILS.map(([key, label]) => [make('label', { className: 'field', htmlFor: `my-${key}`, textContent: label }), inputs[key]]).flat(), make('div', { className: 'row' }, save, saved))
 }
 
+/** One password for Workday, where every company wants its own account. */
+function loginCard() {
+  const password = make('input', { type: 'password', id: 'login', autocomplete: 'new-password', placeholder: state.login ? 'Saved. Type here to change it.' : '' })
+  const saved = make('span', { className: 'soft', role: 'status' })
+  const suggest = () => {
+    const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
+    const random = crypto.getRandomValues(new Uint32Array(16))
+    Object.assign(password, { type: 'text', value: `${[...random].map((n) => letters[n % letters.length]).join('')}!A7k` })
+  }
+  const save = async () => { if (await call('login', { password: password.value })) { Object.assign(password, { type: 'password', value: '', placeholder: 'Saved. Type here to change it.' }); saved.textContent = 'Saved in your Keychain.' } }
+  const forget = async () => { if (await call('login', { password: null })) { password.placeholder = ''; saved.textContent = 'Removed.' } }
+  return make('article', { className: 'card' }, make('h2', { textContent: 'Workday password' }),
+    make('p', { className: 'soft', textContent: 'Job Hunt uses this password and your email to create an account at each company on Workday, accept its privacy notice, and sign in. Choose one you use nowhere else. It is kept in your Mac\'s Keychain.' }),
+    make('label', { htmlFor: 'login', textContent: 'Password' }), password,
+    make('div', { className: 'row' }, button('Save', save, true), button('Suggest one', suggest), state.login && button('Remove', forget), saved))
+}
+
 const tabs = {
   waiting: { name: () => `To apply (${state.waiting.length})`, draw: () => (state.waiting.length ? state.waiting.map((job) => jobCard(job, [button(job.signin ? 'Sign in and apply' : 'Apply', () => call('apply', { id: job.id }), true), folder(job), button('Skip', () => call('skip', { id: job.id }))])) : [nothing('No jobs are waiting. Press "Find new jobs".')]) },
   questions: {
@@ -101,6 +118,7 @@ const tabs = {
       const saved = make('span', { className: 'soft', role: 'status' })
       return [
         detailsCard(),
+        loginCard(),
         make('article', { className: 'card' }, make('h2', { textContent: 'More of my work' }), make('p', { className: 'soft', textContent: 'List everything you did at each company. The best points for each job are swapped into your resume, and its design stays the same. Use your real work only. Put **stars** around words to make them bold.' }), make('label', { htmlFor: 'points', textContent: 'Points' }), points, make('div', { className: 'row' }, button('Save', async () => { if (await call('points', { text: points.value })) saved.textContent = 'Saved. New resumes will use these.' }, true), saved)),
         make('article', { className: 'card' }, make('h2', { textContent: 'Automatic runs' }), make('p', { className: 'soft', textContent: 'Finds jobs and applies every day at these times. Leave empty to turn it off.' }), make('label', { htmlFor: 'times', textContent: 'Times (24-hour)' }), times, make('div', { className: 'row' }, button('Save', () => call('schedule', { times: times.value }), true))),
       ]

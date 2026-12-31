@@ -10,6 +10,7 @@ const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
 const { makeResume, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
+const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { parsePoints, tailorDocx } = await import('../src/docx.mjs')
 const { readZip, writeZip } = await import('../src/zip.mjs')
@@ -133,4 +134,15 @@ test('past applications match the same company under a longer name', () => {
   assert.ok(sameRole(past, { company: 'Acme, Inc.', title: 'Senior Software Engineer - Billing' }))
   assert.ok(!sameRole(past, { company: 'Acme, Inc.', title: 'Data Engineer' }))
   assert.ok(!sameCompany(past, { company: 'Acme Robotics' }))
+})
+
+test('the Workday password goes to the Keychain only', async () => {
+  const kept = {}
+  Object.assign(keychain, { save: (email, password) => (kept[email] = password), read: (email) => kept[email], remove: (email) => delete kept[email] })
+  assert.equal((await post('/api/login', { password: 'short' })).status, 400)
+  assert.equal((await post('/api/login', { password: 'Long-enough-1' })).status, 200)
+  assert.equal(openLogin().password, 'Long-enough-1')
+  assert.doesNotMatch(readFileSync(join(home, 'data', 'login.json'), 'utf8') + (await ask('GET', '/api/state')).text, /Long-enough-1/)
+  assert.equal((await post('/api/login', { password: null })).status, 200)
+  assert.deepEqual([hasLogin(), openLogin(), kept], [false, null, {}])
 })

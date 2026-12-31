@@ -68,7 +68,22 @@ let asked=false
 $('#go').onclick=()=>{if(!asked){asked=true;$('#go').insertAdjacentHTML('beforebegin','<label for="security-input-0">Security code</label><input id="security-input-0">');return}if($('#security-input-0').value==='AB12')send({name:$('#n').value})}`)}`
 const framed = '<iframe src="/lever" width="900" height="900"></iframe>'
 
+// The same form behind an account page. Accounts live in the page's own storage, as on a real site.
+const account = (already) => workday.replace("root.innerHTML='<input type=\"password\">';setTimeout(one,1200)", () => `
+const users=JSON.parse(localStorage.users||'{}');${already ? "users['a@b.co']='Other-pass-1';" : ''}
+const box=(n,t)=>'<input data-automation-id="'+n+'" type="'+t+'">'
+const err=t=>{$$('[role=alert]').forEach(x=>x.remove());const d=document.createElement('div');d.setAttribute('role','alert');d.textContent=t;root.append(d)}
+const make=()=>{root.innerHTML=box('email','text')+box('password','password')+box('verifyPassword','password')+box('createAccountCheckbox','checkbox')+'<button data-automation-id="createAccountSubmitButton">Create Account</button><button data-automation-id="signInLink">Sign In</button>'
+$('[data-automation-id=signInLink]').onclick=enter
+$('[data-automation-id=createAccountSubmitButton]').onclick=()=>{const [m,p,v]=$$('input').map(x=>x.value);if(!$('[type=checkbox]').checked||p!==v)return err('Check the form');if(users[m])return err('This email is already in use');users[m]=p;localStorage.users=JSON.stringify(users);enter()}}
+const enter=()=>{root.innerHTML=box('email','text')+box('password','password')+'<button data-automation-id="signInSubmitButton">Sign In</button><button data-automation-id="createAccountLink">Create Account</button>'
+$('[data-automation-id=createAccountLink]').onclick=make
+$('[data-automation-id=signInSubmitButton]').onclick=()=>{window.tries=(window.tries||0)+1;const [m,p]=$$('input').map(x=>x.value);users[m]===p?setTimeout(one,300):err('Wrong email or password')}}
+make()`)
+
 export const pages = {
+  'workday-new': account(false),
+  'workday-old': account(true),
   code,
   newsletter: `<label for="m">Email*</label><input id="m" required><button onclick="fetch(location.pathname,{method:'POST',body:'{}'})">Submit</button>`,
   framed,
