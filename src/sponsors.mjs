@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
 import { at, ROOT } from './store.mjs'
 import { readRows } from './xlsx.mjs'
+import { abroad } from './match.mjs'
 
 const PAGE = 'https://www.dol.gov/agencies/eta/foreign-labor/performance'
 const AGENT = { headers: { 'user-agent': 'job-hunt/1.0' } }
@@ -142,12 +143,17 @@ function spotsIn(location = '') {
 
 const REMOTE = /remote|anywhere|work from home|distributed/i
 
+// US cities that share their name with a better known place abroad. These need a state next to them.
+const TWINS = new Set('athens,barcelona,berlin,birmingham,cairo,cambridge,cordoba,delhi,dublin,florence,geneva,hamburg,hyderabad,kingston,lima,lisbon,london,madrid,manchester,melbourne,milan,moscow,naples,oxford,paris,rome,st petersburg,toledo,valencia,vancouver,vienna,warsaw,waterloo,windsor,york'.split(','))
+
 export class Sponsors {
   constructor(db) {
     this.db = db
     this.byKey = db.prepare('SELECT * FROM companies WHERE company=?')
     this.byAlias = db.prepare('SELECT c.* FROM aliases a JOIN companies c USING(company) WHERE a.alias=?')
     this.byPlace = db.prepare('SELECT county FROM places WHERE city=? AND state=?')
+    this.byCity = db.prepare('SELECT state, count(*) filings FROM filings WHERE city=? GROUP BY state ORDER BY filings DESC')
+    this.towns = new Map()
     this.byCounty = db.prepare('SELECT level, pay FROM wages WHERE state=? AND county=? ORDER BY level')
     this.own = db.prepare(`SELECT state, pay, level FROM filings WHERE company=? AND soc='${SOFTWARE}' AND pay IS NOT NULL ORDER BY pay`)
     this.market = db.prepare(`SELECT pay FROM filings WHERE state=? AND county=? AND soc='${SOFTWARE}' AND pay IS NOT NULL ORDER BY pay`)
@@ -156,6 +162,23 @@ export class Sponsors {
   find(name) {
     const key = companyKey(name)
     return key.length < 3 ? undefined : (this.byKey.get(key) ?? this.byAlias.get(key))
+  }
+
+  /** "Bellevue" becomes "Bellevue, WA", because employers filed for jobs there. Places the filings do not know stay as they are. */
+  withState(location, least = 10) {
+    const parts = String(location ?? '').split(/\s*[;|/]\s*/)
+    // Next to a place abroad, "Ottawa" is not the one in Kansas.
+    if (parts.some(abroad)) return location
+    const named = parts.map((part) => {
+      const city = place(part)
+      if (!city || /[,()]/.test(part) || TWINS.has(city)) return part
+      if (!this.towns.has(city)) this.towns.set(city, this.byCity.all(city))
+      const rows = this.towns.get(city)
+      const all = rows.reduce((sum, row) => sum + row.filings, 0)
+      if (all < least) return part
+      return `${part}, ${rows[0].filings / all >= 0.8 ? rows[0].state : 'United States'}`
+    })
+    return named.some((part, index) => part !== parts[index]) ? named.join('; ') : location
   }
 
   /** The pay where each level starts for software developers in one city. */
