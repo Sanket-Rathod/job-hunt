@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { known, Memory, pick } from '../src/answers.mjs'
+import { known, Memory, pick, relocation } from '../src/answers.mjs'
 import { draftWhy } from '../src/draft.mjs'
-import { judge, topSalary, yearsRequired } from '../src/match.mjs'
+import { abroad, judge, topSalary, yearsRequired } from '../src/match.mjs'
 import { parseDates, parseResume, tailor } from '../src/resume.mjs'
 
 const resumeText = readFileSync(new URL('../templates/resume.md', import.meta.url), 'utf8')
@@ -117,4 +117,28 @@ test('"How did you hear about us" uses the first place the form offers', () => {
   assert.equal(pick(['LinkedIn Recruiter', 'LinkedIn', 'Career fair event'], answer), 'LinkedIn')
   assert.equal(pick(['Friend', 'Event'], answer), null)
   assert.equal(known('How did you hear about us?', profile), null)
+})
+
+test('jobs abroad are refused even when remote, and US places are not mistaken for countries', () => {
+  for (const place of ['Cairo, Egypt; Egypt; Remote', 'Remote, Nigeria', 'Remote - Pakistan', 'Istanbul, Turkey; Remote', 'Baku; AZ; Azerbaijan', 'Bengaluru, IN', 'Berlin, DE', 'Toronto, CA', 'Waterloo, Ontario, CA', 'Tbilisi, Georgia']) assert.equal(abroad(place), true, place)
+  for (const place of ['Remote', 'Remote, New Mexico', 'Atlanta, Georgia; Remote', 'New Jersey', 'Remote, Indiana', 'Dublin, CA', 'Paris, TX', 'Lebanon, NH', 'London, UK; New York', 'Cairo, Egypt; United States; Remote']) assert.equal(abroad(place), false, place)
+})
+
+test('anywhere in the US accepts every US place and nothing else', () => {
+  const wide = { ...profile, search: { ...profile.search, locations: ['Anywhere in the US', 'Remote'] } }
+  const reason = (location) => judge({ title: 'Software Engineer', company: 'X', location, description: 'Node.js' }, wide, resumeText).reason ?? ''
+  for (const place of ['New York, NY', 'Raleigh, NC', 'McLean, Virginia', 'Seattle', 'Remote']) assert.doesNotMatch(reason(place), /location/, place)
+  for (const place of ['Baku; AZ', 'Singapore', 'Kyiv', 'Pune, India; IN']) assert.match(reason(place), /location/, place)
+})
+
+test('relocation choices are answered only for someone who will move', () => {
+  const question = 'This role is based in NYC with in-person collaboration expected. Which best describes your situation?'
+  const options = ['I am local to NYC', 'I am open to relocating to NYC', 'I am not open to working onsite in NYC / relocation']
+  const mover = { ...profile, willing_to_relocate: true }
+  assert.equal(relocation(question, options, mover, { location: 'New York, NY' }), options[1])
+  assert.equal(relocation(question, options, profile, {}), null)
+  assert.equal(relocation(question, options, mover, { location: 'Austin, Texas' }), null)
+  assert.equal(relocation(question.replace('NYC', 'London, UK'), options, mover, {}), null)
+  assert.equal(relocation(question, ['Local', 'Open to relocating with assistance'], mover, {}), null)
+  assert.equal(relocation('Which best describes your situation?', options, mover, {}), null)
 })

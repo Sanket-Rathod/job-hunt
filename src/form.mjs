@@ -1,4 +1,4 @@
-import { asText, isEssay, isMotivation, known, norm, pick } from './answers.mjs'
+import { asText, isEssay, isMotivation, known, norm, pick, relocation } from './answers.mjs'
 
 const OPTION = '[role="option"]:visible, [data-automation-id="promptOption"]:visible'
 
@@ -171,7 +171,7 @@ export async function decide(page, field, context) {
       if (choice) return { value: choice, from: 'saved answer' }
     }
     // A tick-all-that-apply list needs a person unless it is a single known fact.
-    const choice = answer && pick(options, answer)
+    const choice = (answer && pick(options, answer)) || (!multiple && field.type !== 'checkbox' && relocation(field.question, options ?? [], profile, job))
     if (choice) return { value: multiple ? [choice] : choice, from: 'profile' }
   } else {
     if (saved !== undefined) return { value: [saved].flat().join(', '), from: 'saved answer' }
