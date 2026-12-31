@@ -6,7 +6,7 @@ import test from 'node:test'
 
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-'))
 process.env.JOB_HUNT_HOME = home
-const { oneWorkday, scan } = await import('../src/cli.mjs')
+const { nextPace, oneWorkday, scan, startPace, workdayMinute } = await import('../src/cli.mjs')
 const { lock } = await import('../src/store.mjs')
 const { pace, workdayServers } = await import('../src/sources.mjs')
 
@@ -53,7 +53,7 @@ test('Workday is read gently and left alone when it asks for fewer visits', asyn
 
 test('Workday companies are read one by one when that is asked for', async () => {
   const profile = join(home, 'private', 'profile.yml')
-  writeFileSync(profile, readFileSync(profile, 'utf8') + 'limits: { workday_minutes: 2 }\n')
+  writeFileSync(profile, readFileSync(profile, 'utf8') + 'limits: { workday_seconds: 45 }\n')
   writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ boards: { 'https://one.wd1.myworkdayjobs.com/Jobs': 5 } }))
   const visits = []
   const real = globalThis.fetch
@@ -69,9 +69,23 @@ test('Workday companies are read one by one when that is asked for', async () =>
     // "two" refused, so its servers rest, and "four" is the only one left.
     assert.deepEqual(visits, ['two', 'four', 'four', 'four'])
     const unlock = lock()
-    await oneWorkday(() => {})
+    assert.equal(await oneWorkday(() => {}), null)
     unlock()
     assert.equal(visits.length, 4)
+    // One refusal made it a step slower, so the next one is not due within this minute.
+    const file = join(home, 'data', 'scans.json')
+    const memo = JSON.parse(readFileSync(file, 'utf8'))
+    assert.deepEqual([memo.workdayPace.seconds, memo.workdayPace.good], [60, 3])
+    await workdayMinute(() => {}, { minuteMs: 30000 })
+    assert.equal(visits.length, 4)
+    // Due now: one is read, then it waits for the next minute.
+    writeFileSync(file, JSON.stringify({ ...memo, workdayPace: { ...memo.workdayPace, at: 0 } }))
+    await workdayMinute(() => {}, { minuteMs: 30000 })
+    assert.equal(visits.length, 5)
+    // Every server rests: it stops instead of trying on.
+    writeFileSync(file, JSON.stringify({ ...memo, workdayPace: { ...memo.workdayPace, at: 0 }, paused: { 'wd1.myworkdayjobs.com': Date.now() + 1e6, 'wd5.myworkdayjobs.com': Date.now() + 1e6 } }))
+    await workdayMinute(() => {}, { minuteMs: 30000 })
+    assert.equal(visits.length, 5)
   } finally {
     globalThis.fetch = real
   }
@@ -98,6 +112,20 @@ test('every site gets time between requests, and rests after a refusal', async (
   } finally {
     globalThis.fetch = real
   }
+})
+
+test('the Workday pace follows the answers', () => {
+  let pace = startPace(45)
+  assert.equal(pace.seconds, 45)
+  for (let turn = 0; turn < 20; turn++) pace = nextPace(pace, 'read')
+  assert.equal(pace.seconds, 30)
+  for (let turn = 0; turn < 50; turn++) pace = nextPace(pace, 'read')
+  assert.equal(pace.seconds, 30)
+  pace = nextPace(pace, 'refused')
+  assert.deepEqual([pace.seconds, pace.good], [45, 0])
+  for (let turn = 0; turn < 9; turn++) pace = nextPace(pace, 'refused')
+  assert.equal(pace.seconds, 300)
+  assert.equal(nextPace(pace, 'failed').good, 0)
 })
 
 test('companies on the same Workday servers are recognised', () => {
