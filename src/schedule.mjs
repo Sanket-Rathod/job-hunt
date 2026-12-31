@@ -50,9 +50,9 @@ export function schedule(list, say = console.log) {
   remove(SLOW)
   if (off) return say('Automatic runs are off.')
   install(LABEL, plist(times))
-  const minutes = Number(readYaml(at('private', 'profile.yml')).limits?.workday_minutes) || 0
-  if (minutes > 0) install(SLOW, plist([], { args: ['workday'], label: SLOW, log: at('data', 'workday.log'), every: Math.max(60, Math.round(minutes * 60)) }))
-  say(`Runs every day at ${currentTimes().join(', ')}. If the Mac is asleep, it runs after waking.${minutes > 0 ? ` Reads one Workday company every ${minutes} minutes.` : ''}`)
+  const slowly = readYaml(at('private', 'profile.yml')).limits?.workday_seconds > 0
+  if (slowly) install(SLOW, plist([], { args: ['workday'], label: SLOW, log: at('data', 'workday.log'), every: 60 }))
+  say(`Runs every day at ${currentTimes().join(', ')}. If the Mac is asleep, it runs after waking.${slowly ? ' Reads Workday companies one by one in between.' : ''}`)
 }
 
 const domain = () => `gui/${process.getuid()}`

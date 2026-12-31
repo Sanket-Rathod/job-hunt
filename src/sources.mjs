@@ -21,14 +21,14 @@ export class SlowDown extends Error {}
 /** Workday companies share servers, such as wd1 or wd5, and a limit reached at one counts for all of them. */
 export const workdayServers = (url) => new URL(url).host.match(/\.(wd\d+\.myworkday(jobs|site)\.com)$/)?.[1] ?? null
 
-export const pace = { workdayMs: 3000 }
-let lastWorkday = 0
+/** The shortest time between two requests to the same site. */
+export const pace = { workdayMs: 3000, siteMs: 2000 }
+const last = new Map()
 
 async function json(url, body) {
-  if (workdayServers(url)) {
-    await sleep(Math.max(0, lastWorkday + pace.workdayMs - Date.now()))
-    lastWorkday = Date.now()
-  }
+  const site = workdayServers(url) ? 'workday' : new URL(url).host
+  await sleep(Math.max(0, (last.get(site) ?? 0) + (site === 'workday' ? pace.workdayMs : pace.siteMs) - Date.now()))
+  last.set(site, Date.now())
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
     headers: { accept: 'application/json', ...(body && { 'content-type': 'application/json' }) },
@@ -135,7 +135,6 @@ export async function readBoard(source, { titles = [], maxAge = Infinity, wanted
         id: `amazon:${row.id_icims}`, ats: 'amazon', company: 'Amazon', big: true, title: row.title, location: row.normalized_location ?? row.location, postedAt: new Date(row.posted_date).toISOString(),
         url: `https://www.amazon.jobs${row.job_path}`, applyUrl: row.url_next_step, description: toText([row.description, row.basic_qualifications, row.preferred_qualifications].join('<br>')),
       })))
-      await sleep(250)
     }
     return jobs
   }
@@ -145,14 +144,12 @@ export async function readBoard(source, { titles = [], maxAge = Infinity, wanted
     for (let start = 0; start < 60; start += 10) {
       const page = await json(`${host}/api/apply/v2/jobs?domain=netflix.com&query=software%20engineer&location=United%20States&start=${start}&num=10&sort_by=new`)
       for (const row of page.positions ?? []) rows.set(row.id, row)
-      await sleep(250)
     }
     const jobs = []
     for (const row of rows.values()) {
       if (!wanted(row.name) || known(`netflix:${row.id}`)) continue
       const detail = await json(`${host}/api/apply/v2/jobs/${row.id}?domain=netflix.com`)
       jobs.push({ id: `netflix:${row.id}`, ats: 'netflix', company: 'Netflix', big: true, title: row.name, location: (row.locations ?? [row.location]).join('; '), postedAt: new Date(row.t_create * 1000).toISOString(), url: row.canonicalPositionUrl, applyUrl: row.canonicalPositionUrl, description: toText(detail.job_description) })
-      await sleep(250)
     }
     return jobs
   }
