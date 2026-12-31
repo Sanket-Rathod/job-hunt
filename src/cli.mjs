@@ -92,10 +92,14 @@ function assess(job, profile, resumeText, sponsors, now = Date.now()) {
   const company = sponsors.find(job.company)
   const problem = rules.required && sponsorProblem(company, rules)
   if (problem) return no(problem)
-  const wage = sponsors.wage(job, payRange(job.salary) ?? payRange(job.description), profile, company)
+  const wage = sponsors.wage(job, payRange(job.salary) ?? payRange(job.description), profile)
   if (wage && wage.level < rules.min_wage_level) return no(`pay is likely wage level ${wage.level} in ${wage.county}`)
-  const rank = verdict.score + (wage ? [-25, -15, 0, 15, 30][wage.level] : 0) + (company?.new_software ? 5 : 0)
-  return { ...verdict, rank: job.big ? rank - 25 : rank, wage, filed: filedPay(job, profile, sponsors, company), sponsor: company && { filings: company.software, fresh: company.new_software, moved: company.moved_software } }
+  // Without posted pay, the most this company has paid shows whether the level you want is possible.
+  const filed = filedPay(job, profile, sponsors, company)
+  if (!wage && filed && filed.best < rules.min_wage_level) return no(`its highest software pay is wage level ${filed.best}`)
+  const level = wage?.level ?? filed?.level
+  const rank = verdict.score + (level === undefined ? 0 : [-25, -15, 0, 15, 30][level]) + (company?.new_software ? 5 : 0)
+  return { ...verdict, rank: job.big ? rank - 25 : rank, wage, filed, sponsor: company && { filings: company.software, fresh: company.new_software, moved: company.moved_software } }
 }
 
 function consider(jobs, job, profile, resumeText, sponsors) {
