@@ -93,7 +93,7 @@ export async function build(files, path, say = () => {}) {
     CREATE INDEX places_city ON places(city, state);
     CREATE TABLE companies AS SELECT company, max(name) name, sum(workers) workers, sum(CASE WHEN soc LIKE '15-%' THEN workers ELSE 0 END) software,
       sum(CASE WHEN soc LIKE '15-%' THEN new_workers ELSE 0 END) new_software, sum(CASE WHEN soc LIKE '15-%' THEN moved_workers ELSE 0 END) moved_software,
-      max(dependent) dependent, avg(client_site) client_share FROM filings GROUP BY company;
+      sum(CASE WHEN soc LIKE '15-%' THEN 1 ELSE 0 END) filings, avg(dependent)>=0.5 dependent, avg(client_site) client_share FROM filings GROUP BY company;
     CREATE UNIQUE INDEX companies_key ON companies(company);
     CREATE TABLE aliases AS SELECT dba alias, company FROM (SELECT dba, company, row_number() OVER (PARTITION BY dba ORDER BY count(*) DESC) rank FROM filings WHERE length(dba)>3 AND dba<>company GROUP BY dba, company) WHERE rank=1;
     CREATE INDEX aliases_key ON aliases(alias);
@@ -146,6 +146,9 @@ const REMOTE = /remote|anywhere|work from home|distributed/i
 // US cities that share their name with a better known place abroad. These need a state next to them.
 const TWINS = new Set('athens,barcelona,berlin,birmingham,cairo,cambridge,cordoba,delhi,dublin,florence,geneva,hamburg,hyderabad,kingston,lima,lisbon,london,madrid,manchester,melbourne,milan,moscow,naples,oxford,paris,rome,st petersburg,toledo,valencia,vancouver,vienna,warsaw,waterloo,windsor,york'.split(','))
 
+// Companies that file only under names nobody uses.
+const FILES_AS = { amazon: 'amazoncomservices' }
+
 export class Sponsors {
   constructor(db) {
     this.db = db
@@ -160,7 +163,8 @@ export class Sponsors {
   }
 
   find(name) {
-    const key = companyKey(name)
+    const known = companyKey(name)
+    const key = FILES_AS[known] ?? known
     return key.length < 3 ? undefined : (this.byKey.get(key) ?? this.byAlias.get(key))
   }
 
@@ -250,8 +254,10 @@ const STATE_CODES = new Set(Object.values(STATES))
 /** Why a company does not suit this search, or null if it does. */
 export function sponsorProblem(company, rules) {
   if (!company) return 'no H-1B filings in the last year'
-  if (company.software < rules.min_filings) return `only ${company.software} software H-1B filings in the last year`
-  if (rules.max_filings && company.software > rules.max_filings) return `large sponsor (${company.software} software H-1B filings), so more competition`
+  // One filing can ask for many positions, so count the filings.
+  const { filings = company.software } = company
+  if (filings < rules.min_filings) return `only ${filings} software H-1B filings in the last year`
+  if (rules.max_filings && filings > rules.max_filings) return `large sponsor (${filings} software H-1B filings), so more competition`
   if (rules.skip_staffing && (company.dependent || company.client_share > 0.3)) return 'staffing or consulting pattern in its filings'
   return null
 }
