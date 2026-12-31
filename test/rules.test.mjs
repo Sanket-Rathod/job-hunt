@@ -308,3 +308,16 @@ test('years of a skill you lack rule a job out, unless another language is enoug
   assert.equal(yearsLacking('5 years of experience with Python.\nC++ is a plus.', ['C++']), null)
   assert.equal(yearsLacking('5 years using C++.'), null)
 })
+
+test('a longer request for your own link is answered too', () => {
+  const profile = { name: 'Alex Example', linkedin: 'linkedin.com/in/alex', github: 'github.com/alex' }
+  const answer = (question, more) => known(question, { ...profile, ...more })?.text ?? null
+  assert.equal(answer('Add the link to your LinkedIn account.*'), 'https://www.linkedin.com/in/alex')
+  assert.equal(answer('Please provide a link to your LinkedIn profile page'), 'https://www.linkedin.com/in/alex')
+  assert.equal(answer('Add the link to your portfolio (GitHub, etc.) *'), 'https://github.com/alex')
+  assert.equal(answer('Add the link to your portfolio (GitHub, etc.) *', { website: 'https://alex.example' }), 'https://alex.example')
+  assert.equal(answer('Add the link to your portfolio (GitHub, etc.) *', { github: '' }), null)
+  assert.equal(answer('Please share a link to your LinkedIn and your GitHub'), null)
+  assert.equal(answer('Please share a link to a video of your best work on LinkedIn'), null)
+  assert.equal(answer('Please add the link to your personal design portfolio'), null)
+})
