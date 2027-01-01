@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process'
 
-export function claude(prompt, { timeout = 90000 } = {}) {
+// No tools: text inside a job posting must not be able to make Claude do anything.
+const NO_TOOLS = ['-p', '--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence', '--model', 'sonnet']
+
+export function claude(prompt, { timeout = 90000, args = NO_TOOLS, env } = {}) {
   return new Promise((done, fail) => {
-    // No tools: text inside a job posting must not be able to make Claude do anything.
-    const child = spawn('claude', ['-p', '--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence', '--model', 'sonnet'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } })
+    child.stdout.setEncoding('utf8')
     let out = ''
     let err = ''
     const timer = setTimeout(() => child.kill(), timeout)

@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline/promises'
 import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
 import { known, Memory, pick } from './answers.mjs'
 import { draftWhy } from './draft.mjs'
+import { matchEmail, open, readEmail } from './email.mjs'
 import { hasLogin, openLogin } from './login.mjs'
 import { notify, schedule } from './schedule.mjs'
 import { parsePoints, tailorDocx } from './docx.mjs'
@@ -32,6 +33,7 @@ const HELP = `job-hunt
   npm start schedule 8:00 12:30 17:00   do that every day at these times ("schedule off" stops it)
   npm start questions       answer questions saved by an unattended run
   npm start status          show results so far
+  npm start email           mark jobs as applied when Gmail has the confirmation (add -- --preview to change nothing)
 
 Options for run (put -- before them, for example: npm start run -- --limit 3)
   --practice                fill in forms but never submit
@@ -521,6 +523,9 @@ function status() {
     console.log(`\n${label} (${rows.length})`)
     rows.forEach((job) => console.log(`  ${job.company} - ${job.title}${job.submittedAt ? `, ${localDay(job.submittedAt)}` : ''}${job.note ? `\n    ${job.note}` : ''}${key === 'applied' ? '' : `\n    ${job.url}`}`))
   }
+  const emails = readJson(at('data', 'email.json'), {}).unclear?.filter((item) => item.jobs.some((id) => jobs.all[id] && open(jobs.all[id]))) ?? []
+  if (emails.length) console.log(`\nConfirmation emails to check yourself (${emails.length})`)
+  emails.forEach((item) => console.log(unclearLine(item, jobs)))
   console.log(`\nWaiting to apply: ${queue(jobs).length}`)
 }
 
@@ -531,6 +536,48 @@ export function retryable(jobs) {
   for (const job of jobs.list('needs-code')) jobs.set(job.id, { status: 'new', submittedAt: null })
 }
 
+const unclearLine = (item, jobs) => `  ${item.company}, ${localDay(item.date)}. It may be for:${item.jobs.map((id) => `\n    ${jobs.all[id]?.title}  ${jobs.all[id]?.url}`).join('')}`
+
+/** Mark jobs you applied to yourself, when Gmail has the confirmation. Returns null when this is turned off. */
+export async function checkEmail(say = console.log, { preview = false, ask } = {}) {
+  if (load().profile.check_email !== true) return null
+  const companies = new Jobs().list().filter(open).map((job) => job.company)
+  const found = await readEmail(companies, { ask })
+  // Gmail is read before taking the turn, so other work does not wait for it.
+  const unlock = preview ? () => {} : await takeTurn(say, { ahead: false })
+  try {
+    const jobs = new Jobs()
+    const { matches, unclear } = matchEmail(jobs.list(), found)
+    for (const { job, date, messageId } of matches) {
+      say(`${preview ? 'Would mark' : 'Marked'} as applied: ${job.company} - ${job.title}, ${localDay(date)}`)
+      if (preview) continue
+      jobs.set(job.id, { status: 'applied', submittedAt: job.submittedAt ?? date, note: 'Confirmation email found in Gmail.', missing: [], emailId: messageId })
+      moveToApplied(job)
+    }
+    if (!preview) {
+      const done = new Set(matches.map(({ job }) => job.id))
+      const asked = readJson(at('data', 'questions.json'), [])
+      if (asked.some((row) => done.has(row.jobId))) writeJson(at('data', 'questions.json'), asked.filter((row) => !done.has(row.jobId)))
+      writeJson(at('data', 'email.json'), { checkedAt: new Date().toISOString(), unclear })
+    }
+    if (unclear.length) say(`Confirmation emails to check yourself:\n${unclear.map((item) => unclearLine(item, jobs)).join('\n')}`)
+    say(`Email checked for ${new Set(companies).size} companies: ${matches.length} confirmed, ${unclear.length} unclear.`)
+    return { matches, unclear }
+  } finally {
+    unlock()
+  }
+}
+
+/** For automatic work, which goes on without email. */
+export async function tryEmail(say = console.log, options) {
+  try {
+    return await checkEmail(say, options)
+  } catch (error) {
+    say(`Email was not checked: ${error.message}`)
+    return null
+  }
+}
+
 /** Look for new jobs, then fill in every match. Questions are kept for later, so nothing stops in the middle. */
 export async function hunt(io) {
   const unlock = await takeTurn(io?.say, { ahead: false })
@@ -539,6 +586,8 @@ export async function hunt(io) {
   } finally {
     unlock()
   }
+  if (io?.stopped()) return
+  await tryEmail(io?.say)
   if (io?.stopped()) return
   await run(['--unattended'], { io })
 }
@@ -558,6 +607,7 @@ export async function oneWorkday(log = console.log) {
     unlock()
   }
   if (!fits) return fits
+  await tryEmail(log)
   await run(['--unattended'])
   const review = new Jobs().list('review').length
   if (review) notify(`${review} job${review === 1 ? '' : 's'} to check in Job Hunt.`)
@@ -582,7 +632,7 @@ export async function daily() {
   const before = new Set(new Jobs().list('applied').map((job) => job.id))
   await hunt()
   const jobs = new Jobs()
-  const sent = jobs.list('applied').filter((job) => !before.has(job.id)).length
+  const sent = jobs.list('applied').filter((job) => !before.has(job.id) && !job.emailId).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length
   const review = jobs.list('review').length
   notify(`Applied to ${sent} job${sent === 1 ? '' : 's'}.${review ? ` ${review} to check in Job Hunt.` : ''}${help ? ` ${help} item${help === 1 ? '' : 's'} need you.` : ''}`)
@@ -626,5 +676,9 @@ export async function main([command, ...args]) {
   if (command === undefined || command === 'page') return (await import('./app.mjs')).open({ quiet: args.includes('--quiet') })
   if (command === 'questions') return questions()
   if (command === 'status') return status()
+  if (command === 'email') {
+    if ((await checkEmail(console.log, { preview: flag(args, 'preview') })) === null) throw new Error('Set check_email: true in private/profile.yml first.')
+    return
+  }
   console.log(HELP)
 }

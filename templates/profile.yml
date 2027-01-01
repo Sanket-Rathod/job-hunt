@@ -85,6 +85,8 @@ sponsors:
 # draft = Claude Code writes them from your resume (needs the claude command)
 why_questions: ask
 
+check_email: false # true = look in Gmail for application confirmations and mark those jobs as applied (needs the claude command with Gmail connected)
+
 review_before_submit: true # fill in everything, then wait for you to check it and press Submit
 submit: true                    # false = fill in forms but never send them
 limits:
