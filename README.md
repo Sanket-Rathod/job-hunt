@@ -58,6 +58,17 @@ The page runs only on your computer. From there you can find jobs, apply, answer
 
 `npm start help` lists all commands.
 
+### Jobs you applied to yourself
+
+Optional, and off unless you set `check_email: true` in `profile.yml`. It needs [Claude Code](https://claude.com/claude-code), signed in, with Gmail connected at [claude.ai/customize/connectors](https://claude.ai/customize/connectors).
+
+```bash
+npm start email -- --preview   # shows what it would change
+npm start email                # marks those jobs as applied
+```
+
+Automatic runs do the same before they apply, and go on without it if email cannot be read. A job is marked only when a confirmation from the last 30 days names its job number, or the same company and exact title. Anything less certain is listed under `npm start status` for you to check. It never adds a job or sends anything.
+
 ## H-1B sponsors
 
 ```bash
@@ -81,6 +92,7 @@ What to know about it:
 - It does not hide that it is automated, and it does not get around human checks. If a site shows one, or emails you a code, it stops or asks you.
 - Jobs go one at a time, with a pause between them. You can set a daily limit.
 - If it cannot confirm that an application arrived, it marks it for you to check and never sends it again.
+- If you set `check_email: true`, the names of companies with open jobs are used to search your Gmail through Claude, and Claude reads the matching emails. It is allowed to search and read only, never to send, label or delete. Only the date, the Gmail message number and the matching job are saved, in `data/`. Email text is not saved by this project.
 - If you set `why_questions: draft`, your resume and the job posting are sent to Claude to write "why this company" answers.
 
 Some sites do not allow automated applications. Check their terms. You are responsible for what is sent in your name.
