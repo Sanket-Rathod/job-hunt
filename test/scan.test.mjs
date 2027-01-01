@@ -91,6 +91,29 @@ test('Workday companies are read one by one when that is asked for', async () =>
   }
 })
 
+test('a cut connection gets one second try, and every failure is named with its reason', async () => {
+  writeFileSync(join(home, 'private', 'sources.yml'), `sources:\n${['slept', 'gone', 'dead', 'fine'].map((board) => `  - { type: greenhouse, board: ${board} }`).join('\n')}\n`)
+  writeFileSync(join(home, 'data', 'scans.json'), JSON.stringify({ boards: {} }))
+  const visits = []
+  const real = globalThis.fetch
+  pace.siteMs = 1
+  globalThis.fetch = async (url) => {
+    const board = new URL(url).pathname.split('/')[3]
+    visits.push(board)
+    if (board === 'gone') return new Response('', { status: 404 })
+    if (board === 'dead' || (board === 'slept' && visits.length === 1)) throw new Error('The operation was aborted due to timeout')
+    return Response.json({ jobs: [] })
+  }
+  const said = []
+  try {
+    await scan((line) => said.push(line))
+    assert.deepEqual(visits, ['slept', 'gone', 'dead', 'fine', 'slept', 'dead'])
+    assert.match(said.join('\n'), /2 boards could not be read:\n {2}gone \(greenhouse:gone\): 404 from boards-api.greenhouse.io\n {2}dead \(greenhouse:dead\): The operation was aborted due to timeout/)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test('every site gets time between requests, and rests after a refusal', async () => {
   const boards = (type, ...names) => names.map((board) => `  - { type: ${type}, board: ${board} }`).join('\n')
   writeFileSync(join(home, 'private', 'sources.yml'), `sources:\n${boards('greenhouse', 'a', 'b')}\n${boards('ashby', 'c', 'd')}\n`)

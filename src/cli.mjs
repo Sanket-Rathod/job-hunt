@@ -130,6 +130,9 @@ export function nextPace(pace, outcome, now = Date.now()) {
   return good >= ENOUGH && step > 0 ? { seconds: STEPS[step - 1], good: 0, at: now } : { ...pace, good, at: now }
 }
 
+/** A site that answers with an error number will do so again. A cut connection, for example when the computer slept, is worth a second try. */
+const cutOff = (error) => !/^\d{3} from /.test(error.message)
+
 /** With `workday`, read just one Workday company: the one waiting longest. Otherwise read all the other boards. */
 const SELDOM = ['workable', 'rippling', 'recruitee', 'eightfold']
 
@@ -182,7 +185,8 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   if (extra.length && !workday) log(`Reading ${useful.length} of your boards and ${sources.length - useful.length} of ${extra.length} sponsor boards.`)
   let fits = 0
   let left = every.filter(resting).length
-  let failed = 0
+  const failed = []
+  const again = new Set()
   for (const [index, source] of sources.entries()) {
     const name = source.company || source.board || source.url
     if (resting(source)) {
@@ -206,7 +210,12 @@ export async function scan(log = console.log, stopped = () => false, { workday =
         writeJson(at('data', 'scans.json'), memo)
         continue
       }
-      failed++
+      if (!workday && cutOff(error) && !again.has(source)) {
+        again.add(source)
+        sources.push(source)
+        continue
+      }
+      failed.push({ name, place: place(source), reason: error.message })
       outcome = 'failed'
       if (workday || !extra.length) log(`[${index + 1}/${sources.length}] ${name}: skipped (${error.message})`)
     }
@@ -224,7 +233,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
   if (!workday || fits) await prepare(jobs, profile, resumeText)
   if (workday) return fits
   if (left) log(`\n${left} boards were not read, because their sites asked for fewer visits. They go first next time.`)
-  if (failed) log(`${failed} boards could not be read.`)
+  if (failed.length) log(`${failed.length} boards could not be read:\n${failed.map(({ name, place, reason }) => `  ${name} (${place}): ${reason}`).join('\n')}`)
   log(`\n${fits} new matching job${fits === 1 ? '' : 's'}.`)
   return fits
 }
