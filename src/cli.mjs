@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
 import { known, Memory, pick } from './answers.mjs'
+import { cleanUp } from './cleanup.mjs'
 import { draftWhy } from './draft.mjs'
 import { matchEmail, open, readEmail } from './email.mjs'
 import { hasLogin, openLogin } from './login.mjs'
@@ -34,6 +35,7 @@ const HELP = `job-hunt
   npm start questions       answer questions saved by an unattended run
   npm start status          show results so far
   npm start email           mark jobs as applied when Gmail has the confirmation (add -- --preview to change nothing)
+  npm start cleanup         remove old pictures, old resumes and browser cache (add -- --preview to change nothing)
 
 Options for run (put -- before them, for example: npm start run -- --limit 3)
   --practice                fill in forms but never submit
@@ -627,10 +629,25 @@ export async function workdayMinute(log = console.log, { minuteMs = 60000 } = {}
   }
 }
 
+/** Removes files that are no longer needed. What was applied to, when, and with which answers always stays. */
+export async function cleanup({ preview = false, say = console.log } = {}) {
+  const unlock = preview ? () => {} : await takeTurn(say, { ahead: false })
+  try {
+    return cleanUp(new Jobs(), { preview, say, resumeOf: (job) => [jobFolder(job, 'Applied')].find((path) => existsSync(path)), recordOf: recordFolder })
+  } finally {
+    unlock()
+  }
+}
+
 export async function daily() {
   console.log(`\n=== ${new Date().toLocaleString()}`)
   const before = new Set(new Jobs().list('applied').map((job) => job.id))
   await hunt()
+  try {
+    await cleanup()
+  } catch (error) {
+    console.log(`Nothing was cleaned up: ${error.message}`)
+  }
   const jobs = new Jobs()
   const sent = jobs.list('applied').filter((job) => !before.has(job.id) && !job.emailId).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length
@@ -676,6 +693,10 @@ export async function main([command, ...args]) {
   if (command === undefined || command === 'page') return (await import('./app.mjs')).open({ quiet: args.includes('--quiet') })
   if (command === 'questions') return questions()
   if (command === 'status') return status()
+  if (command === 'cleanup') {
+    if (!(await cleanup({ preview: flag(args, 'preview') })).length) console.log('Nothing to clean up.')
+    return
+  }
   if (command === 'email') {
     if ((await checkEmail(console.log, { preview: flag(args, 'preview') })) === null) throw new Error('Set check_email: true in private/profile.yml first.')
     return

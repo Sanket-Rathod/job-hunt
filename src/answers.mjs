@@ -15,6 +15,8 @@ function workPermission(q, work = {}) {
   // "We may sponsor visas. Will you require sponsorship?" The sentence in front does not change the question.
   const [, last] = q.match(/^[^?]*[.!)] ((?:will|do|would) you (?:now|currently|in the future)\b[^.?!]*\bsponsor[^?]*\??)[ *]*$/) ?? []
   if (last) return workPermission(last, work)
+  // "Require sponsorship for employment visa status" asks about sponsorship, not which status you have.
+  q = q.replace(/(sponsor\w*) for (an? )?(employ\w* |work |immigration )?visa status\b/, '$1 for a visa')
   const sponsor = /sponsor|h-?1b|visa/.test(q)
   const authorized = /(authori[sz]ed|eligible|right|permitted|legally able|authori[sz]ation) (to|for) (lawfully |legally )?(work|employment)|work authori[sz]ation/.test(q)
   if (!sponsor && !authorized) return undefined

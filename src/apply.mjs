@@ -150,7 +150,7 @@ export async function applyTo(browser, job, context) {
     return result
   } catch (error) {
     // Once Submit may have been clicked, an error must never lead to a second application.
-    return { status: context.wasSubmitting() ? 'unconfirmed' : 'failed', note: error.message.split('\n')[0], detail: error.message.slice(0, 1500) }
+    return { status: context.wasSubmitting() ? 'unconfirmed' : 'failed', note: /has been closed/.test(error.message) ? `The browser window closed before ${context.wasSubmitting() ? 'the site confirmed that it was sent. Look for a confirmation email before applying again' : 'the form was finished'}.` : error.message.split('\n')[0], detail: error.message.slice(0, 1500) }
   } finally {
     // Also after a problem, so the picture always shows where it stopped.
     if (context.picturePath) await page.screenshot({ path: context.picturePath, fullPage: true, timeout: 10000 }).catch(() => {})
