@@ -69,6 +69,17 @@ npm start email                # marks those jobs as applied
 
 Automatic runs do the same before they apply, and go on without it if email cannot be read. A job is marked only when a confirmation from the last 30 days names its job number, or the same company and exact title. Anything less certain is listed under `npm start status` for you to check. It never adds a job or sends anything.
 
+## Disk space
+
+Automatic runs also clean up. `npm start cleanup -- --preview` shows what would go.
+
+- Pictures of filled forms: 30 days after sending.
+- Tailored resumes: 30 days after sending if the company declined, otherwise after 180 days, so you still have the one you sent when an interview comes.
+- Browser cache, when it passes 100 MB. Sign-ins stay.
+- Sponsor files older than the last four quarters.
+
+The history of every application and its answers is always kept. Folders holding a file of your own are left alone.
+
 ## H-1B sponsors
 
 ```bash

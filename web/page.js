@@ -59,6 +59,7 @@ function jobCard(job, buttons) {
 }
 const button = (text, click, main) => make('button', { textContent: text, onclick: click, className: main ? 'main' : '' })
 const own = (job) => [button('Apply in my browser', () => call('own', { id: job.id }), true), button('I sent it', () => call('sent', { id: job.id }))]
+const helpCard = (job, extra) => jobCard({ ...job, note: job.note || (job.status === 'needs-answer' ? '' : HELP[job.status]) }, [extra, ['needs-code', 'needs-signin', 'blocked'].includes(job.status) && button('Try again', () => call('apply', { id: job.id }), true), folder(job), button('Remove', () => call('skip', { id: job.id }))])
 const folder = (job) => job.folder && button('Resume folder', () => call('folder', { id: job.id }))
 const nothing = (text) => make('p', { className: 'card soft', textContent: text })
 const HELP = { 'needs-answer': 'Needs an answer. See Questions.', 'needs-code': 'Needs the code from your email.', 'needs-signin': 'Needs you to sign in.', blocked: 'The site showed a human check.', unconfirmed: 'May have been sent. Check your email before applying again.', failed: 'Did not work.' }
@@ -121,7 +122,12 @@ const tabs = {
   },
   help: {
     name: () => `Need you (${state.help.length})`,
-    draw: () => (state.help.length ? state.help.map((job) => jobCard({ ...job, note: job.note || HELP[job.status] }, [['needs-code', 'needs-signin', 'blocked'].includes(job.status) && button('Try again', () => call('apply', { id: job.id }), true), folder(job), button('Remove', () => call('skip', { id: job.id }))])) : [nothing('Nothing needs you.')]),
+    draw: () => (state.help.length ? state.help.map((job) => {
+      const asked = job.status === 'needs-answer' ? state.questions.filter((row) => row.companies.includes(job.company)) : []
+      const card = helpCard(job, asked.length > 0 && button('Answer now', () => { tab = 'questions'; draw() }, true))
+      if (asked.length) card.append(make('p', { className: 'soft', textContent: 'Still needs your answer to:' }), make('ul', {}, asked.map((row) => make('li', { textContent: row.question }))))
+      return card
+    }) : [nothing('Nothing needs you.')]),
   },
   applied: { name: () => `Applied (${state.applied.length})`, draw: () => (state.applied.length ? state.applied.map((job) => jobCard(job, [folder(job)])) : [nothing('Nothing sent yet.')]) },
   settings: {
@@ -171,7 +177,7 @@ function draw() {
   }
   $('tabs').replaceChildren(...Object.entries(tabs).map(([key, item]) => make('button', { role: 'tab', textContent: item.name(), ariaSelected: String(key === tab), onclick: () => { tab = key; draw() } })))
   // Redraw only when something changed, so typing is never interrupted.
-  const content = JSON.stringify([tab, tab === 'settings' ? [state.times, state.checks] : tab === 'questions' ? state.questions : state[tab]])
+  const content = JSON.stringify([tab, tab === 'settings' ? [state.times, state.checks] : tab === 'questions' ? state.questions : tab === 'help' ? [state.help, state.questions] : state[tab]])
   if (content !== shown) {
     shown = content
     $('view').replaceChildren(...tabs[tab].draw())
