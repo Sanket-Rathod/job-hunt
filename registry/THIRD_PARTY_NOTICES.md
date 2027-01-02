@@ -1,7 +1,7 @@
 # Third-party notices
 
 Changed in this copy on 2027-01-01: new addresses for Cribl and Ocrolus, and dead
-addresses removed for Thoughtworks, Etched and Cedar, whose other boards work.
+addresses removed for Thoughtworks, Etched, Cedar and Kalshi, whose other boards work.
 
 Data in this directory that reaches the registry under a third party's own
 license is listed here, with the notice that license requires.
