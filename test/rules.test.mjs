@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { known, Memory, pick, privacyNotice, relocation, workedHere } from '../src/answers.mjs'
+import { known, Memory, offices, pick, privacyNotice, relocation, workedHere } from '../src/answers.mjs'
 import { draftWhy } from '../src/draft.mjs'
 import { abroad, judge, onlyInUS, topSalary, yearsRequired } from '../src/match.mjs'
 import { degreeOption } from '../src/workday.mjs'
@@ -25,6 +25,9 @@ test('work permission questions are answered only when clear', () => {
     ['Will you now or in the future require sponsorship for employement visa status in the United States?', true],
     ['Will you require sponsorship for an employment visa status (e.g. H-1B)?', true],
     ['What is your employment visa status?', null],
+    ['Will you now, or in the future, require sponsorship for employment visa status (e.g. H-1B, TN visa status)?', true],
+    ['Will you require sponsorship (e.g. a visa for Canada)?', null],
+    ['What is your visa status (e.g. H-1B)?', null],
     ['Do you now or will you in the future require sponsorship for work authorization to work in the USA?', true],
     ['Do you require sponsorship and are you authorized to work in the US?', null],
     ['Are you authorized to work in Canada?', null],
@@ -263,6 +266,26 @@ test('someone fine with any workplace is not asked about it', () => {
     assert.equal(known(question, {}), null, question)
   }
   for (const question of ['Do you currently live in Seattle?', 'Are you able to work onsite without visa sponsorship?', 'Would you require relocation assistance?', 'Are you able to relocate at your own expense?', 'Do you prefer working remotely?', 'Are you able to work night shifts on-site?', 'Do you have experience working in a hybrid team?']) assert.equal(known(question, who)?.yes, undefined, question)
+})
+
+test('a sentence in front of the office question does not hide it', () => {
+  const who = { any_workplace: true, willing_to_relocate: true }
+  assert.deepEqual(known('Acme is an in-office company. Are you comfortable working from our office 5 days per week?', who), { yes: true })
+  for (const question of ['We are an in-office company. Are you comfortable with a fast pace?', 'This job requires a clearance. Are you able to work from our office?', 'Our team is in London, UK. Are you able to work from the office?']) assert.equal(known(question, who), null, question)
+})
+
+test('someone who will work anywhere is not asked which office', () => {
+  const who = { any_workplace: true, willing_to_relocate: true, city: 'Sunnyvale', state_name: 'California' }
+  const question = 'Which office(s) are you applying to? Please select all that apply.'
+  const places = ['New York City', 'San Francisco']
+  assert.deepEqual(offices(question, places, true, who), places)
+  assert.deepEqual(offices(question, [...places, 'London'], true, who), places, 'only places in the US')
+  assert.deepEqual(offices('Which office would you like to work from?', places, false, who, { location: 'San Francisco, CA' }), ['San Francisco'])
+  assert.deepEqual(offices('What is your preferred location?', places, false, who, {}), ['New York City'])
+  assert.equal(offices(question, places, true, { ...who, willing_to_relocate: false }), null)
+  assert.equal(offices(question, [...places, 'None of these'], true, who), null)
+  assert.equal(offices('Which office do you currently work from?', places, false, who), null)
+  assert.equal(offices('Which location is closest to where you live and prefer?', places, false, who), null)
 })
 
 test('paying for the move yourself is answered only when you said so', () => {
