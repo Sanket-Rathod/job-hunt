@@ -100,6 +100,8 @@ export const pages = {
   framed,
   ashby: ashby(true),
   silent: ashby(false),
+  // Every answer is saved at once, and Submit does nothing while a save is on its way.
+  saving: ashby(true).replace("const v=id=>", (start) => `let saves=0;const save=()=>{saves++;fetch('/save',{method:'POST',body:'{}'}).finally(()=>saves--)};document.addEventListener('input',save);document.addEventListener('click',e=>{if(e.target.id!=='go')save()});${start}`).replace("$('#go').onclick=()=>", (start) => `${start}saves?0:`),
   greenhouse,
   workable,
   lever,

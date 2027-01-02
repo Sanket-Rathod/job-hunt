@@ -46,6 +46,23 @@ async function enterCode(page, button, context) {
   return true
 }
 
+/**
+ * Some forms save each answer as it is typed, and ignore Submit while a save is on its way.
+ * Returns a function that waits until nothing has been sent for a moment.
+ */
+function watchSaves(page) {
+  const open = new Set()
+  let last = 0
+  const done = (request) => { if (open.delete(request)) last = Date.now() }
+  page.on('request', (request) => { if (request.method() !== 'GET') { open.add(request); last = Date.now() } })
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+  return async (quiet = 1000, most = 15000) => {
+    const start = Date.now()
+    while (Date.now() - start < most && (open.size || Date.now() - Math.max(start, last) < quiet)) await page.waitForTimeout(100)
+  }
+}
+
 /** Click Submit once, then watch for proof. Never clicks twice. */
 export async function submitOnce(page, button, context) {
   context.onSubmitting()
@@ -88,6 +105,7 @@ export function fingerprint(answers, resume) {
 }
 
 async function applyForm(page, job, context) {
+  const saved = watchSaves(page)
   await page.goto(job.applyUrl, { waitUntil: 'domcontentloaded', timeout: 45000 })
   await page.locator('input[type="file"], input[type="email"], textarea, input[type="password"]').first().waitFor({ state: 'attached', timeout: context.formMs ?? 15000 }).catch(() => {})
   // Some companies send Greenhouse visitors to their own site. Greenhouse still hosts the form itself.
@@ -115,6 +133,7 @@ async function applyForm(page, job, context) {
   if (await challenged(page)) return { status: 'blocked', ...result, note: 'The site asked for a human check.' }
   const held = hold(context, result.answers)
   if (held) return { status: 'filled', ...result, note: held }
+  await saved()
   return { ...result, ...(await submitOnce(page, button.last(), context)) }
 }
 

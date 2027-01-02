@@ -15,6 +15,7 @@ let server, browser, base, resumePath
 const received = []
 before(async () => {
   server = createServer((request, response) => {
+    if (request.url === '/save') return setTimeout(() => response.end('{}'), 1200)
     if (request.method === 'POST') {
       let body = ''
       request.on('data', (part) => (body += part)).on('end', () => (received.push({ path: request.url, ...JSON.parse(body) }), response.end('{}')))
@@ -63,6 +64,12 @@ test('Ashby layout: fills, asks one unknown question, submits once', async () =>
   assert.deepEqual(asked.map((row) => row.question), ['Are you in an Americas time zone?'])
   assert.equal(sent.length, 1)
   assert.deepEqual(sent[0].data, { name: 'Alex Example', email: 'a@b.co', auth: 'Yes', sponsor: 'Yes', zone: 'Yes', country: 'United States', file: 'alex-resume.pdf' })
+})
+
+test('Submit waits until the form has saved every answer', async () => {
+  const { result, sent, submitting } = await go('saving', { answers: { 'time zone': 'Yes' } })
+  assert.equal(result.status, 'applied', JSON.stringify(result))
+  assert.deepEqual([sent.length, submitting], [1, 1])
 })
 
 test('Greenhouse layout: menus, checkboxes and follow-up questions', async () => {
