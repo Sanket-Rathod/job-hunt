@@ -222,18 +222,20 @@ export class Sponsors {
   }
 
   /**
-   * A base salary to ask for. With a posted range: its middle, or more if that reaches level 4 within the range.
-   * Without one: what this company paid in its own filings, raised to the wage level you want when that is about the most it paid.
+   * A base salary to ask for. With a posted range: its middle, or up to 70% of the way for level 4. Only the wage level you want can bring it nearer the top.
+   * Without one: 65% of the way from the lowest to the highest pay in this company's own filings, or the best wage level up to the one you want that it can reach.
    * Only a company without filings gets the usual software pay of the area, raised in the same way.
    */
   salary(job, range, profile, company, wanted = 0) {
     const area = this.area(job, profile)
     const round = (amount) => Math.ceil(amount / 1000) * 1000
-    if (range) return { amount: Math.min(range[1], round(Math.max((range[0] + range[1]) / 2, Math.min(area?.start[3] ?? 0, range[1])))), basis: 'posted range' }
+    const along = (low, high, share) => low + (high - low) * share
+    if (range) return { amount: Math.min(range[1], round(Math.max(along(...range, 0.5), Math.min(area?.start[3] ?? 0, along(...range, 0.7)), Math.min(area?.start[wanted - 1] ?? 0, range[1])))), basis: 'posted range' }
     const own = this.filed(company, area)
     const aim = area?.start[wanted - 1] ?? 0
     if (own) {
-      return { amount: round(Math.max(own.middle, aim <= own.high * 1.05 ? aim : own.high)), basis: "this company's H-1B filings" }
+      const reach = (area?.start ?? []).slice(0, wanted).filter((start) => start <= own.high * 1.05).at(-1) ?? 0
+      return { amount: round(Math.max(along(own.low, own.high, 0.65), reach)), basis: "this company's H-1B filings" }
     }
     const rows = area ? this.market.all(area.state, area.county) : []
     return rows.length >= 3 ? { amount: round(Math.max(rows[Math.floor(rows.length / 2)].pay, aim)), basis: `H-1B filings in ${area.county}, ${area.state}` } : null

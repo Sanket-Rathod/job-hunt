@@ -54,7 +54,7 @@ The page runs only on your computer. From there you can find jobs, apply, answer
 
 - `To Apply/` has a folder for each waiting job, with its finished resume and the job details.
 - `Applied/` has the folders of jobs that were sent.
-- Salary questions are answered from the posted range. Without one, the middle senior software salary in that company's or area's H-1B filings is used, if you built the sponsor database.
+- Salary questions are answered from the posted range. Without one, a little above the middle of that company's own H-1B filings is used, or the area's usual software pay, if you built the sponsor database.
 
 `npm start help` lists all commands.
 

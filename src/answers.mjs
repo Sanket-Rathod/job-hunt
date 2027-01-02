@@ -1,3 +1,5 @@
+import { abroad, onlyInUS } from './match.mjs'
+
 export const norm = (text = '') => String(text).toLowerCase().replace(/[*✱]/g, ' ').replace(/[’‘]/g, "'").replace(/\(?\brequired\)?$/i, '').replace(/\s+/g, ' ').trim()
 
 const COUNTRIES = /\b(canada|united kingdom|uk|england|germany|france|ireland|india|australia|singapore|japan|mexico|brazil|spain|poland|netherlands|israel|europe|european union|eu)\b/i
@@ -15,6 +17,8 @@ function workPermission(q, work = {}) {
   // "We may sponsor visas. Will you require sponsorship?" The sentence in front does not change the question.
   const [, last] = q.match(/^[^?]*[.!)] ((?:will|do|would) you (?:now|currently|in the future)\b[^.?!]*\bsponsor[^?]*\??)[ *]*$/) ?? []
   if (last) return workPermission(last, work)
+  // Examples in brackets, "(e.g. H-1B, TN visa status)", do not change what is asked.
+  q = q.replace(/ ?\((?:e\.? ?g\.?|i\.? ?e\.?|such as|for example|like|including)[^()]*\)/g, (part, at) => (/h-?1b|visa/.test(part) && !COUNTRIES.test(part) && /sponsor/.test(q.slice(0, at)) ? '' : part))
   // "Require sponsorship for employment visa status" asks about sponsorship, not which status you have.
   q = q.replace(/(sponsor\w*) for (an? )?(employ\w* |work |immigration )?visa status\b/, '$1 for a visa')
   const sponsor = /sponsor|h-?1b|visa/.test(q)
@@ -87,11 +91,18 @@ function family(q, profile) {
 const MOVING = /expense|own cost|assist|reimburs|relocation (support|package)/
 
 /** "Can you work from our office three days a week?" Not where you live now, nor questions with money, visas or other conditions in them. */
-export const workplace = (q) =>
+export function workplace(q) {
+  // "Acme is an in-office company. Are you comfortable with that?" The sentence in front must be free of conditions too.
+  const [, lead, last] = q.match(/^([^?]*[.!] )((?:can|could|would|will|are|do) you\b[^?]*\??)[ *]*$/) ?? []
+  return asksWorkplace(q) || Boolean(last && !COUNTRIES.test(q) && !CONDITIONS.test(lead) && asksWorkplace(last))
+}
+
+const CONDITIONS = /currently (live|reside|located|based)|do you (live|reside)|assist|expense|own cost|reimburs|sponsor|visa|authori[sz]|citizen|clearance|travel|weekend|night|shift|on-?call|overtime|\bwithout\b|\bonly\b|\bprefer|require|years|experience|salary|contract/
+const asksWorkplace = (q) =>
   /^(this (role|position|job)[^?]*[.,] )?(can|could|would|will|are|do) you\b/.test(q) &&
   /\b(able|willing|open|comfortable|okay|ok|happy|agree|can you|could you|will you|would you)\b/.test(q) &&
   /hybrid|on-?site|in[- ](the )?(office|person)|(from|at|to|in) (the|our|an?)\b[^?]*\boffice|days (a|per|each) week|work(ing)? remote|relocat|commut/.test(q) &&
-  !/currently (live|reside|located|based)|do you (live|reside)|assist|expense|own cost|reimburs|sponsor|visa|authori[sz]|citizen|clearance|travel|weekend|night|shift|on-?call|overtime|\bwithout\b|\bonly\b|\bprefer|require|years|experience|salary|contract/.test(q)
+  !CONDITIONS.test(q)
 
 /** For a form with room for one school: the latest degree that is finished. */
 export function latestSchool(profile, year = new Date().getFullYear()) {
@@ -191,6 +202,25 @@ export function relocation(question, options, profile, job = {}) {
   if (near.some((name) => all.includes(name) || place.includes(name)) || (profile.state && new RegExp(`\\b${profile.state}\\b`).test([job.location, question, ...options].join(' '))) || /bay area|san francisco|\bsf\b/.test(all)) return null
   const open = options.filter((option) => /\b(open|willing|able|happy|plan(ning)?|ready) to (relocat|mov)/i.test(option) && !/\bnot\b|n't|\bno\b|unless|only|assist|expense|cost|package|within|weeks|months|immediately/i.test(option))
   return open.length === 1 ? open[0] : null
+}
+
+/**
+ * "Which offices are you applying to?" For someone who will work in any office and move for it:
+ * every US place when several can be ticked, otherwise the job's own place, then home, then the first one.
+ * Returns a list, or null to ask.
+ */
+export function offices(question, options = [], multiple, profile, job = {}) {
+  if (profile.willing_to_relocate !== true || profile.any_workplace !== true) return null
+  const q = norm(question)
+  if (!/\b(which|what|select|choose|specify|indicate)\b.*\b(offices?|office\(s\)|locations?|location\(s\)|cit(y|ies))/.test(q) || !/\b(apply|applying|prefer|preferred|preference|interested|consider|open to|willing|able to work|like to work|want to work|work (from|in|at|out of))\b/.test(q)) return null
+  if (/current|\b(live|reside|based|closest|nearest|sponsor|visa|authori[sz]ed|not|except)\b|expense|assist/.test(q)) return null
+  const places = options.filter((option) => !abroad(option))
+  const fits = (option) => (onlyInUS(option) || /^remote( \((us|usa|united states)\))?$/i.test(option.trim())) && !/\b(not|no|none|only|unless|except|other)\b|n't/i.test(option)
+  if (!places.length || !places.every(fits)) return null
+  if (multiple) return places
+  const near = (names) => places.find((option) => names.filter(Boolean).some((name) => norm(option).includes(norm(name))))
+  const own = places.filter((option) => norm(job.location).includes(norm(option).split(',')[0]))
+  return [(own.length === 1 && own[0]) || near([profile.city]) || near([profile.state_name]) || places[0]]
 }
 
 /** Choose the option that says the same thing. Unclear or qualified options return null. */

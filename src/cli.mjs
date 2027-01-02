@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { applyTo, fingerprint, HANDS_ON, openBrowser } from './apply.mjs'
-import { known, Memory, pick } from './answers.mjs'
+import { known, Memory, offices, pick } from './answers.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { draftWhy } from './draft.mjs'
 import { matchEmail, open, readEmail } from './email.mjs'
@@ -294,7 +294,8 @@ export function settleQuestions(jobs, profile, memory) {
     const job = jobs.all[row.jobId]
     if (!job) return false
     if (memory.get(row.question, job) !== undefined) return false
-    const answer = row.essay ? null : known(row.question, profile)
+    if (offices(row.question, row.options, row.multiple, profile, job)) return false
+    const answer = known(row.question, profile)
     // Of a very long list only the first part was seen, so the answer may well be in the rest.
     return !(answer && (!row.options?.length || row.options.length >= 100 || pick(row.options, answer)))
   })

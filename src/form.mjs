@@ -1,5 +1,5 @@
 import { onlyInUS } from './match.mjs'
-import { asText, isEssay, isMotivation, known, norm, pick, relocation, workedHere, privacyNotice } from './answers.mjs'
+import { asText, isEssay, isMotivation, known, norm, offices, pick, relocation, workedHere, privacyNotice } from './answers.mjs'
 
 // Workday shows what is already chosen as an "option" too, and nests one option inside another.
 const OPTION = '[role="option"]:not([data-automation-id="selectedItem"]):visible, [data-automation-id="promptOption"]:not([role="option"] *):visible'
@@ -249,6 +249,8 @@ export async function decide(page, field, context) {
     // A tick-all-that-apply list needs a person unless it is a single known fact.
     const choice = (answer && pick(options, answer)) || (!multiple && field.type !== 'checkbox' && relocation(field.question, options ?? [], profile, job))
     if (choice) return { value: multiple ? [choice] : choice, from: 'profile' }
+    const places = field.type !== 'checkbox' && offices(field.question, options ?? [], multiple, profile, job)
+    if (places) return { value: multiple ? places : places[0], from: 'profile' }
   } else {
     if (saved !== undefined) return { value: [saved].flat().join(', '), from: 'saved answer' }
     const plain = asText(answer, profile, field.question)
