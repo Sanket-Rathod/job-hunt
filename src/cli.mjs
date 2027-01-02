@@ -136,7 +136,7 @@ const cutOff = (error) => !/^\d{3} from /.test(error.message)
 /** With `workday`, read just one Workday company: the one waiting longest. Otherwise read all the other boards. */
 const SELDOM = ['workable', 'rippling', 'recruitee', 'eightfold']
 
-export async function scan(log = console.log, stopped = () => false, { workday = false } = {}) {
+export async function scan(log = console.log, stopped = () => false, { workday = false, report = {} } = {}) {
   const { profile, resumeText } = load()
   const jobs = new Jobs()
   const rules = sponsorRules(profile)
@@ -230,6 +230,7 @@ export async function scan(log = console.log, stopped = () => false, { workday =
     if (await giveWay()) jobs.reload()
     await sleep(200)
   }
+  Object.assign(report, { fits, boards: sources.length, unread: failed.length + left })
   if (!workday || fits) await prepare(jobs, profile, resumeText)
   if (workday) return fits
   if (left) log(`\n${left} boards were not read, because their sites asked for fewer visits. They go first next time.`)
@@ -592,15 +593,44 @@ export async function tryEmail(say = console.log, options) {
 /** Look for new jobs, then fill in every match. Questions are kept for later, so nothing stops in the middle. */
 export async function hunt(io) {
   const unlock = await takeTurn(io?.say, { ahead: false })
-  try {
-    await scan(io?.say, io?.stopped)
-  } finally {
-    unlock()
+  const report = { startedAt: new Date().toISOString(), pid: process.pid }
+  const save = (more) => writeJson(LAST_SEARCH(), Object.assign(report, more))
+  const finish = (more) => {
+    save({ finishedAt: new Date().toISOString(), ...more })
+    return report
   }
-  if (io?.stopped()) return
-  await tryEmail(io?.say)
-  if (io?.stopped()) return
-  await run(['--unattended'], { io })
+  try {
+    try {
+      save()
+      await scan(io?.say, io?.stopped, { report })
+    } finally {
+      unlock()
+    }
+    if (io?.stopped()) return finish({ stopped: true })
+    await tryEmail(io?.say)
+    if (io?.stopped()) return finish({ stopped: true })
+    await run(['--unattended'], { io })
+    return finish()
+  } catch (error) {
+    finish({ error: error.message })
+    throw error
+  }
+}
+
+const LAST_SEARCH = () => at('data', 'last-search.json')
+
+/** The latest search and how it ended. One that has no end and no running program was cut off, for example by a shutdown. */
+export function lastSearch() {
+  const { pid, ...last } = readJson(LAST_SEARCH(), {})
+  if (!last.startedAt) return null
+  let running = false
+  if (!last.finishedAt) {
+    try {
+      process.kill(pid, 0)
+      running = true
+    } catch {} // That program is gone.
+  }
+  return { ...last, running }
 }
 
 /** Read one Workday company, and fill in what fits. Returns null when it could not: other work is going on, or every server rests. */
@@ -651,7 +681,13 @@ export async function cleanup({ preview = false, say = console.log } = {}) {
 export async function daily() {
   console.log(`\n=== ${new Date().toLocaleString()}`)
   const before = new Set(new Jobs().list('applied').map((job) => job.id))
-  await hunt()
+  let search
+  try {
+    search = await hunt()
+  } catch (error) {
+    notify(`The job search failed: ${error.message}`)
+    throw error
+  }
   try {
     await cleanup()
   } catch (error) {
@@ -661,7 +697,7 @@ export async function daily() {
   const sent = jobs.list('applied').filter((job) => !before.has(job.id) && !job.emailId).length
   const help = readJson(at('data', 'questions.json'), []).length + jobs.list('needs-code').length
   const review = jobs.list('review').length
-  notify(`Applied to ${sent} job${sent === 1 ? '' : 's'}.${review ? ` ${review} to check in Job Hunt.` : ''}${help ? ` ${help} item${help === 1 ? '' : 's'} need you.` : ''}`)
+  notify(`Applied to ${sent} job${sent === 1 ? '' : 's'}.${review ? ` ${review} to check in Job Hunt.` : ''}${help ? ` ${help} item${help === 1 ? '' : 's'} need you.` : ''}${search.unread > search.boards / 2 ? ` ${search.unread} boards could not be read.` : ''}`)
 }
 
 export async function main([command, ...args]) {

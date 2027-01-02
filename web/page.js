@@ -165,7 +165,27 @@ function promptCard(prompt) {
   return card(make('div', { className: 'row' }, button('Done, continue', () => reply(true), true), button('Skip this job', () => reply(null))))
 }
 
+/** Such as "Last search: today 2:00 PM, 0 new jobs, 12 boards not read. Next: today 6:00 PM." */
+function searchLine({ search, times }, now = new Date()) {
+  const day = (date) => {
+    const midnight = (value) => new Date(value).setHours(0, 0, 0, 0)
+    const away = Math.round((midnight(date) - midnight(now)) / 864e5)
+    return `${{ '-1': 'yesterday', 0: 'today', 1: 'tomorrow' }[away] ?? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+  }
+  const count = (number, name) => `${number} ${name}${number === 1 ? '' : 's'}`
+  const ended = () => {
+    if (search.running) return ', still running'
+    if (!search.finishedAt) return ', but it was cut off before it finished'
+    if (search.error) return `, but it failed: ${search.error.replace(/\.$/, '')}`
+    if (search.stopped) return ', stopped by you'
+    return `, ${count(search.fits, 'new job')}${search.unread ? `, ${count(search.unread, 'board')} not read` : ''}`
+  }
+  const next = [0, 1].flatMap((later) => times.map((time) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + later, ...time.split(':').map(Number)))).filter((time) => time > now).sort((a, b) => a - b)[0]
+  return `${search ? `Last search: ${day(new Date(search.startedAt))}${ended()}.` : 'No search yet.'} ${next ? `Next: ${day(next)}.` : 'Automatic searches are off.'}`
+}
+
 function draw() {
+  $('last').textContent = searchLine(state)
   $('search').disabled = $('apply').disabled = Boolean(state.busy)
   $('stop').hidden = !state.busy
   const now = JSON.stringify([state.busy, state.prompt?.id, state.prompt ? 0 : state.lines])

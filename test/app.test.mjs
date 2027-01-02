@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test'
 const home = mkdtempSync(join(tmpdir(), 'job-hunt-app-'))
 process.env.JOB_HUNT_HOME = home
 const { serve } = await import('../src/app.mjs')
-const { makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
+const { daily, makeResume, recordFolder, resumeFolder, sameCompany, sameRole } = await import('../src/cli.mjs')
 const { hasLogin, keychain, openLogin } = await import('../src/login.mjs')
 const { plist, readTimes } = await import('../src/schedule.mjs')
 const { chooseSkills, parsePoints, parseSkills, tailorDocx } = await import('../src/docx.mjs')
@@ -217,6 +217,37 @@ test('several run times are accepted and bad ones are refused', () => {
   const slow = plist([], { args: ['workday'], every: 120 })
   assert.match(slow, /<key>StartInterval<\/key><integer>120<\/integer>/)
   assert.doesNotMatch(slow, /StartCalendarInterval/)
+})
+
+test('the page tells how the last search ended, also when it failed or was cut off', async () => {
+  const file = join(home, 'data', 'last-search.json')
+  const code = readFileSync(new URL('../web/page.js', import.meta.url), 'utf8')
+  const searchLine = new Function(`${code.slice(code.indexOf('function searchLine'), code.indexOf('function draw()'))}; return searchLine`)()
+  const line = async () => searchLine({ ...JSON.parse((await ask('GET', '/api/state')).text), times: ['06:00', '18:00'] }, new Date(2027, 0, 1, 15))
+  const startedAt = new Date(2027, 0, 1, 14).toISOString()
+  const said = async (record) => {
+    writeFileSync(file, JSON.stringify({ startedAt, ...record }))
+    return line()
+  }
+  assert.equal(await line(), 'No search yet. Next: today 6:00 PM.')
+  assert.equal(await said({ finishedAt: startedAt, fits: 1, unread: 12 }), 'Last search: today 2:00 PM, 1 new job, 12 boards not read. Next: today 6:00 PM.')
+  assert.match(await said({ pid: process.pid }), /2:00 PM, still running\./)
+  assert.match(await said({ pid: 99999999 }), /cut off before it finished\./)
+
+  // A search that cannot start is recorded, and its error still ends the program.
+  const profile = join(home, 'private', 'profile.yml')
+  const text = readFileSync(profile, 'utf8')
+  const { PATH } = process.env
+  process.env.PATH = '' // No real notification during a test.
+  try {
+    writeFileSync(profile, 'name: ""\n')
+    await assert.rejects(daily())
+  } finally {
+    process.env.PATH = PATH
+    writeFileSync(profile, text)
+  }
+  assert.ok(read('last-search.json').error)
+  assert.match(await line(), /but it failed: .+\. Next/)
 })
 
 test('details typed on the page are saved without losing the rest of the profile', async () => {

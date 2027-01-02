@@ -6,7 +6,7 @@ import { parseDocument } from 'yaml'
 import { memoryKey } from './answers.mjs'
 import { forgetLogin, hasLogin, saveLogin } from './login.mjs'
 import { OWN_BROWSER } from './apply.mjs'
-import { hunt, moveToApplied, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, settleQuestions } from './cli.mjs'
+import { hunt, lastSearch, moveToApplied, recordFolder, resumeFolder, load, needsAccount, openMemory, queue, retryable, run, settleQuestions } from './cli.mjs'
 import { currentTimes, schedule } from './schedule.mjs'
 import { skillsAsked } from './match.mjs'
 import { at, Jobs, readJson, ROOT, writeJson } from './store.mjs'
@@ -231,7 +231,7 @@ export function serve({ port = PORT, idleMs = 30 * 60000 } = {}) {
           const jobs = new Jobs()
           const { done, ...prompt } = worker.prompt ?? {}
           return send(200, {
-            busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(), login: hasLogin(),
+            busy: worker.busy, lines: worker.lines, prompt: worker.prompt ? prompt : null, questions: openQuestions(jobs), times: currentTimes(), search: lastSearch(), login: hasLogin(),
             waiting: queue(jobs).map(view), review: jobs.list('review').map((job) => ({ ...view(job), answers: answersOf(job), filledAt: job.filledAt, picture: existsSync(join(recordFolder(job), 'last-page.png')) })), checks: parseDocument(readFileSync(PROFILE(), 'utf8')).get('review_before_submit') === true, help: jobs.list('needs-answer', 'needs-code', 'needs-signin', 'blocked', 'unconfirmed', 'failed').map(view),
             applied: jobs.list('applied').map(view).sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt))),
           })
